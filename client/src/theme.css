@@ -1,0 +1,140 @@
+@import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600;700&display=swap');
+@import "tailwindcss";
+@import "tailwindcss-safe-area";
+
+@theme {
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 14px;
+  --text-sm--line-height: 20px;
+  --text-base: 16px;
+  --text-base--line-height: 24px;
+  --text-lg: 18px;
+  --text-lg--line-height: 28px;
+  --text-xl: 20px;
+  --text-xl--line-height: 28px;
+  --text-2xl: 24px;
+  --text-2xl--line-height: 32px;
+  --text-3xl: 30px;
+  --text-3xl--line-height: 36px;
+  --text-4xl: 36px;
+  --text-4xl--line-height: 40px;
+  --text-5xl: 48px;
+  --text-5xl--line-height: 52px;
+  --font-sans: "Barlow", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Barlow Condensed", "Barlow", system-ui, sans-serif;
+}
+
+:root {
+  color-scheme: light dark;
+  --twsa-safe-area-inset-top: env(safe-area-inset-top, 0px);
+  --twsa-safe-area-inset-right: env(safe-area-inset-right, 0px);
+  --twsa-safe-area-inset-bottom: env(safe-area-inset-bottom, 0px);
+  --twsa-safe-area-inset-left: env(safe-area-inset-left, 0px);
+  --bg: #eef2f7;
+  --surface: #ffffff;
+  --surface-alt: #e3ebf5;
+  --text: #12263a;
+  --dim: #5b6b7c;
+  --border: #c9d6e4;
+  --accent: #f97316;
+  --on-accent: #ffffff;
+  --navy: #0b2545;
+  --navy-2: #13315c;
+  --on-navy: #ffffff;
+  --danger: #c81e1e;
+  --danger-bg: #fdecec;
+  --warn: #b45309;
+  --warn-bg: #fef3e2;
+  --ok: #15803d;
+  --ok-bg: #e7f6ec;
+  --radius: 14px;
+  --space-surface: var(--surface);
+  --space-surface-alt: var(--surface-alt);
+  --space-muted: var(--dim);
+  --space-border: var(--border);
+  --space-accent: var(--accent);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #081728;
+    --surface: #0f2a47;
+    --surface-alt: #16365c;
+    --text: #eef4fb;
+    --dim: #a7bccd;
+    --border: #2a4a6e;
+    --accent: #fb923c;
+    --on-accent: #1c1005;
+    --navy: #061a30;
+    --navy-2: #0b2545;
+    --danger: #f87171;
+    --danger-bg: #3d1520;
+    --warn: #fbbf24;
+    --warn-bg: #3a2a10;
+    --ok: #4ade80;
+    --ok-bg: #123524;
+  }
+}
+
+@layer base {
+  body {
+    font-family: var(--font-sans);
+    background: var(--bg);
+    color: var(--text);
+  }
+  button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) {
+    min-height: 2.5rem;
+  }
+  input, select, textarea {
+    font: inherit;
+  }
+}
+
+/* Racine de l'appli (anciennement stylée par le SDK Muse). */
+html,
+[data-generated-space-root] {
+  height: 100%;
+  min-height: 100%;
+}
+.hatch-space-root[data-hatch-space-root] {
+  box-sizing: border-box;
+  min-height: 100%;
+  min-height: 100dvh;
+  background: var(--bg, #f4f7fb);
+  color: var(--text, #0f172a);
+}
+
+.font-display {
+  font-family: var(--font-display);
+  letter-spacing: 0.01em;
+}
+
+.spinner {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: at-spin 0.8s linear infinite;
+  vertical-align: -0.15em;
+}
+@keyframes at-spin {
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spinner { animation-duration: 2.4s; }
+}
+
+/* Feuille de route : impression propre depuis le navigateur. */
+@media print {
+  body { background: #fff !important; }
+  .no-print { display: none !important; }
+  .print-sheet {
+    box-shadow: none !important;
+    border: none !important;
+    color: #000 !important;
+    background: #fff !important;
+  }
+}

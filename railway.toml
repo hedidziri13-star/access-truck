@@ -1,0 +1,10 @@
+# Railway : build via le Dockerfile, une seule instance (SQLite), sonde de santé.
+[build]
+builder = "dockerfile"
+
+[deploy]
+startCommand = "bun ./server/dist/index.js"
+healthcheckPath = "/api/health"
+healthcheckTimeout = 30
+restartPolicyType = "on_failure"
+numReplicas = 1

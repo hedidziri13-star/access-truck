@@ -1,0 +1,12 @@
+node_modules/
+.bun-cache/
+data/
+*.db
+*.db-shm
+*.db-wal
+client/dist/
+server/dist/
+server/.tsbuildinfo.server
+client/.tsbuildinfo.client
+.env
+.DS_Store

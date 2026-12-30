@@ -1,0 +1,48 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1798554622416,
+      "tag": "0001_initial",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1798554622416,
+      "tag": "0002_access_truck_comptes_camions_routes",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1798554807625,
+      "tag": "0003_reset_code_attempts",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1798555187834,
+      "tag": "0004_mention_derogations_mentions_legales",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1798555299898,
+      "tag": "0005_mention_derogations_sans_roles",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1798555343511,
+      "tag": "0006_mentions_legales_sans_sources",
+      "breakpoints": true
+    }
+  ]
+}
