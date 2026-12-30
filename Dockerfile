@@ -17,6 +17,7 @@ COPY --from=build /app/client/dist ./client/dist
 COPY --from=build /app/drizzle ./drizzle
 COPY --from=build /app/package.json ./package.json
 # Volume persistant Railway monté sur /data (DATABASE_PATH=/data/app.db).
-VOLUME ["/data"]
+# (Pas d'instruction VOLUME ici : Railway refuse VOLUME dans le Dockerfile,
+# le volume Railway sur /data le remplace.)
 EXPOSE 3000
 CMD ["bun", "./server/dist/index.js"]
