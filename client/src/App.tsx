@@ -1693,6 +1693,23 @@ function ChargementScreen({ presets, onFaireItineraire }: { presets: Preset[]; o
     return Array.from({ length: count }, () => ({ key: best.key, profile: preset.profile }));
   }, [result, presets]);
 
+  // Nombre réel de camions : le détail par camion (encombrement des non
+  // empilables, mètre plancher) peut demander plus de camions que le calcul
+  // poids / volume.
+  const trucksReels = result.best
+    ? result.loads.length > 0
+      ? result.loads.length
+      : result.best.trucks
+    : 0;
+  const fillWeightReel =
+    result.best && trucksReels > 0
+      ? Math.min(100, Math.round((result.totalWeightKg / (trucksReels * result.best.spec.payloadKg)) * 100))
+      : 0;
+  const fillVolumeReel =
+    result.best && trucksReels > 0
+      ? Math.min(100, Math.round((result.totalVolumeM3 / (trucksReels * result.best.volumeM3)) * 100))
+      : 0;
+
   const parseNum = (raw: string): number => Number(raw.replace(",", ".").trim());
 
   const addItem = () => {
@@ -1919,12 +1936,12 @@ function ChargementScreen({ presets, onFaireItineraire }: { presets: Preset[]; o
       {items.length > 0 && result.best && (
         <section aria-label="Recommandation" className="mt-5 rounded-3xl bg-[var(--navy)] p-5 text-white shadow-md">
           <h2 className="font-display text-2xl font-semibold uppercase tracking-wide">
-            Il faut : {result.best.trucks} × {result.best.name}
+            Il faut : {trucksReels} × {result.best.name}
           </h2>
           <p className="mt-1 text-white/80">
-            {result.best.trucks > 1 ? "La flotte la plus petite possible" : "Un seul camion suffit"} —{" "}
-            {result.best.fillWeightPct} % de la charge utile et {result.best.fillVolumePct} % du volume
-            utilisés{result.best.trucks > 1 ? " en moyenne par camion" : ""}.
+            {trucksReels > 1 ? "La flotte la plus petite possible" : "Un seul camion suffit"} —{" "}
+            {fillWeightReel} % de la charge utile et {fillVolumeReel} % du volume
+            utilisés{trucksReels > 1 ? " en moyenne par camion" : ""}.
           </p>
           {result.loads.length > 0 && (
             <p className="mt-1 text-white/80">
@@ -2063,7 +2080,7 @@ function ChargementScreen({ presets, onFaireItineraire }: { presets: Preset[]; o
         </h2>
         <ul className="mt-2 list-disc space-y-1 pl-5">
           <li>Un article doit tenir dans le plateau du camion : sa hauteur ne dépasse pas la hauteur utile, et sa longueur et sa largeur tiennent dans le plateau (on peut tourner l'article : longueur et largeur sont interchangeables). Si tu renseignes un diamètre, l'article est compté comme un tube : un rectangle de longueur × diamètre × diamètre (son encombrement).</li>
-          <li>Nombre de camions = le plus contraignant entre le poids (poids total divisé par la charge utile, arrondi au-dessus) et le volume (volume total divisé par le volume utile du plateau, arrondi au-dessus).</li>
+          <li>Nombre de camions = le nombre réel issu du détail par camion : au minimum le plus contraignant entre le poids (poids total divisé par la charge utile, arrondi au-dessus) et le volume (volume total divisé par le volume utile du plateau, arrondi au-dessus), plus les camions ajoutés par l'encombrement des articles non empilables et le mètre plancher.</li>
           <li>La recommandation est la flotte avec le moins de camions possible ; à nombre égal, le plus petit véhicule.</li>
           <li>Le détail par camion remplit les plus gros articles d'abord. Un article non empilable réserve toute la hauteur utile au-dessus de lui : le remplissage peut alors demander un camion de plus que le calcul poids / volume, et c'est indiqué.</li>
           <li>Mètre plancher : la longueur de plateau occupée au sol (surface au sol totale divisée par la largeur du plateau ; 1 mètre plancher = 1 m de plateau sur toute sa largeur). Les articles empilables comptent pour leur surface divisée par le nombre de couches qui tiennent en hauteur. Le détail par camion indique le plancher occupé sur la longueur du plateau : ça dit si ça tient au sol.</li>
@@ -2480,7 +2497,7 @@ function HelpScreen() {
     ],
     [
       "Matériel à transporter",
-      "Saisis une liste de matériel avec le poids et les dimensions de chaque article (nom, poids, longueur, largeur, hauteur, quantité) : l'appli estime combien de camions il faut et de quel type (semi-remorque 44 t, camion 32 t ou porteur plus petit), avec le détail article par article, camion par camion. Le poids est toujours obligatoire, quelle que soit la marchandise. Si tu renseignes un diamètre, l'article est compté comme un tube : un rectangle de longueur × diamètre × diamètre (son encombrement). Un article doit tenir dans le plateau du camion (longueur et largeur interchangeables). Le nombre de camions est le plus contraignant entre le poids (poids total divisé par la charge utile, arrondi au-dessus) et le volume (volume total divisé par le volume utile du plateau, arrondi au-dessus). Le détail par camion indique aussi le mètre plancher occupé (la longueur de plateau au sol) : ça dit si ça tient au sol. Les charges utiles et les dimensions de plateau sont des valeurs standard françaises, affichées dans le tableau. C'est une estimation : la signalisation et le bon sens sur place font foi. Le bouton « Faire l'itinéraire avec ces camions » envoie la flotte recommandée vers l'itinéraire (un seul camion : il est déjà sélectionné) ou vers la Tournée (plusieurs camions : un par entrée, même trajet pour tous) ; tu saisis ensuite le départ et la destination.",
+      "Saisis une liste de matériel avec le poids et les dimensions de chaque article (nom, poids, longueur, largeur, hauteur, quantité) : l'appli estime combien de camions il faut et de quel type (semi-remorque 44 t, camion 32 t ou porteur plus petit), avec le détail article par article, camion par camion. Le poids est toujours obligatoire, quelle que soit la marchandise. Si tu renseignes un diamètre, l'article est compté comme un tube : un rectangle de longueur × diamètre × diamètre (son encombrement). Un article doit tenir dans le plateau du camion (longueur et largeur interchangeables). Le nombre de camions affiché est le nombre réel issu du détail par camion : au minimum le plus contraignant entre le poids et le volume, plus les camions ajoutés par l'encombrement des articles non empilables et le mètre plancher. Le détail par camion indique aussi le mètre plancher occupé (la longueur de plateau au sol) : ça dit si ça tient au sol. Les charges utiles et les dimensions de plateau sont des valeurs standard françaises, affichées dans le tableau. C'est une estimation : la signalisation et le bon sens sur place font foi. Le bouton « Faire l'itinéraire avec ces camions » envoie la flotte recommandée vers l'itinéraire (un seul camion : il est déjà sélectionné) ou vers la Tournée (plusieurs camions : un par entrée, même trajet pour tous) ; tu saisis ensuite le départ et la destination.",
     ],
     [
       "Feuille de route",
