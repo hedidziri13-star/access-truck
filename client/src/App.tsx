@@ -109,6 +109,25 @@ function truckToProfile(t: Truck): Profile {
   };
 }
 
+/** Un camion de la flotte recommandée par « Matériel à transporter ». */
+interface FleetTruck {
+  key: string;
+  profile: Profile;
+}
+
+/** Résumé d'une flotte : « 3 × Camion 32 t » ou « Semi-remorque 44 t, Camion 32 t ». */
+function fleetSummary(fleet: FleetTruck[]): string {
+  const counts = new Map<string, { name: string; n: number }>();
+  for (const f of fleet) {
+    const c = counts.get(f.key);
+    if (c) c.n += 1;
+    else counts.set(f.key, { name: f.profile.name, n: 1 });
+  }
+  return [...counts.values()]
+    .map((c) => (c.n > 1 ? c.n + " × " : "") + c.name)
+    .join(", ");
+}
+
 const inputCls =
   "w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5 text-base outline-none focus:border-[var(--accent)]";
 const primaryBtn =
@@ -120,6 +139,13 @@ export function App() {
   const queryClient = useQueryClient();
   const [token, setToken] = useState<string>(readToken);
   const [screen, setScreen] = useState<Screen>("accueil");
+  // Flotte recommandée par « Matériel à transporter », à envoyer vers
+  // l'itinéraire (1 camion) ou la tournée (plusieurs camions).
+  const [routeFleet, setRouteFleet] = useState<FleetTruck[] | null>(null);
+  const goRouteWithFleet = (fleet: FleetTruck[]) => {
+    setRouteFleet(fleet);
+    setScreen(fleet.length === 1 ? "itineraire" : "tournee");
+  };
 
   const me = useQuery({
     queryKey: ["me", token],
@@ -211,9 +237,9 @@ export function App() {
                 [
                   ["accueil", "Accueil", Home],
                   ["itineraire", "Itinéraire", RouteIcon],
+                  ["chargement", "Matériel à transporter", Package],
                   ["tournee", "Tournée", Users],
                   ["camions", "Mes camions", TruckIcon],
-                  ["chargement", "Matériel à transporter", Package],
                 ] as const
               ).map(([key, label, Icon]) => (
                 <button
@@ -264,13 +290,27 @@ export function App() {
             goPublic={setScreen}
           />
         ) : screen === "itineraire" ? (
-          <ItineraireScreen token={token} presets={presets} trucks={trucks} saved={saved} />
+          <ItineraireScreen
+            token={token}
+            presets={presets}
+            trucks={trucks}
+            saved={saved}
+            initialPreset={routeFleet && routeFleet.length === 1 ? routeFleet[0] : undefined}
+            onPrefillUsed={() => setRouteFleet(null)}
+          />
         ) : screen === "tournee" ? (
-          <TourneeScreen token={token} presets={presets} trucks={trucks} saved={saved} />
+          <TourneeScreen
+            token={token}
+            presets={presets}
+            trucks={trucks}
+            saved={saved}
+            initialFleet={routeFleet && routeFleet.length > 1 ? routeFleet : undefined}
+            onPrefillUsed={() => setRouteFleet(null)}
+          />
         ) : screen === "camions" ? (
           <CamionsScreen token={token} presets={presets} trucks={trucks} />
         ) : screen === "chargement" ? (
-          <ChargementScreen presets={presets} />
+          <ChargementScreen presets={presets} onFaireItineraire={goRouteWithFleet} />
         ) : (
           <HomeScreen
             user={user}
@@ -578,6 +618,12 @@ function HomeScreen({
       Icon: RouteIcon,
     },
     {
+      screen: "chargement" as Screen,
+      title: "Matériel à transporter",
+      text: "Une liste de matériel, poids et dimensions : combien de camions il faut, et de quel type.",
+      Icon: Package,
+    },
+    {
       screen: "tournee" as Screen,
       title: "Tournée",
       text: "Exploitant : plusieurs camions, un statut par camion, message prêt à envoyer au chauffeur.",
@@ -588,12 +634,6 @@ function HomeScreen({
       title: "Mes camions",
       text: "Tes véhicules sauvegardés sur ton compte : gabarit, tonnage, ADR, produit transporté.",
       Icon: TruckIcon,
-    },
-    {
-      screen: "chargement" as Screen,
-      title: "Matériel à transporter",
-      text: "Une liste de matériel, poids et dimensions : combien de camions il faut, et de quel type.",
-      Icon: Package,
     },
   ];
   return (
@@ -691,17 +731,22 @@ function ItineraireScreen({
   presets,
   trucks,
   saved,
+  initialPreset,
+  onPrefillUsed,
 }: {
   token: string;
   presets: Preset[];
   trucks: Truck[];
   saved: ApiResponse<typeof api, "listSavedRoutes">["routes"];
+  /** Camion présélectionné depuis « Matériel à transporter ». */
+  initialPreset?: FleetTruck;
+  onPrefillUsed?: () => void;
 }) {
   const queryClient = useQueryClient();
   const defaultProfile = (presets.find((p) => p.key === "32") || FALLBACK_PRESETS[1] as Preset).profile;
   const [places, setPlaces] = useState<(Place | null)[]>([null, null]);
-  const [profile, setProfile] = useState<Profile>(defaultProfile);
-  const [presetKey, setPresetKey] = useState("32");
+  const [profile, setProfile] = useState<Profile>(initialPreset?.profile ?? defaultProfile);
+  const [presetKey, setPresetKey] = useState(initialPreset?.key ?? "32");
   const [avoidTolls, setAvoidTolls] = useState(false);
   const [avoidHighways, setAvoidHighways] = useState(false);
   const [result, setResult] = useState<RouteResult | null>(null);
@@ -710,6 +755,12 @@ function ItineraireScreen({
   const [calculating, setCalculating] = useState(false);
   const calcSeq = useRef(0);
   const lastSignature = useRef("");
+
+  // Camion présélectionné depuis « Matériel à transporter » : consommé une fois.
+  useEffect(() => {
+    if (initialPreset) onPrefillUsed?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const ready = places.every((p) => p !== null);
   const signature = useMemo(
@@ -839,6 +890,12 @@ function ItineraireScreen({
             Tape une adresse (suggestions automatiques), dicte-la au micro, ou saisis des
             coordonnées GPS. Le calcul part tout seul quand tout est choisi.
           </p>
+          {initialPreset && (
+            <p className="mt-2 rounded-xl bg-[var(--ok-bg)] p-3 text-sm font-semibold text-[var(--ok)]">
+              Camion choisi depuis « Matériel à transporter » : {initialPreset.profile.name}.
+              Saisis le départ et la destination, le calcul se fera pour ce camion.
+            </p>
+          )}
         </div>
         <ProfileEditor
           presets={presets}
@@ -1013,11 +1070,16 @@ function TourneeScreen({
   presets,
   trucks,
   saved,
+  initialFleet,
+  onPrefillUsed,
 }: {
   token: string;
   presets: Preset[];
   trucks: Truck[];
   saved: ApiResponse<typeof api, "listSavedRoutes">["routes"];
+  /** Flotte recommandée par « Matériel à transporter ». */
+  initialFleet?: FleetTruck[];
+  onPrefillUsed?: () => void;
 }) {
   const queryClient = useQueryClient();
   const [entries, setEntries] = useState<TourneeTruck[]>([]);
@@ -1028,6 +1090,12 @@ function TourneeScreen({
   const [profile, setProfile] = useState<Profile>(
     (presets.find((p) => p.key === "32") || FALLBACK_PRESETS[1] as Preset).profile,
   );
+  // Flotte venue de « Matériel à transporter » : consommée une fois à l'ouverture.
+  const [fleet, setFleet] = useState<FleetTruck[] | null>(initialFleet ?? null);
+  useEffect(() => {
+    if (initialFleet) onPrefillUsed?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [formError, setFormError] = useState("");
   const [notice, setNotice] = useState("");
   const [openId, setOpenId] = useState<number | null>(null);
@@ -1085,6 +1153,30 @@ function TourneeScreen({
     setEntries((prev) => [...prev, entry]);
     computeEntry(entry);
     setName("");
+    setTo(null);
+  };
+
+  // Ajoute toute la flotte du matériel d'un coup, même trajet pour chaque camion.
+  const addFleet = () => {
+    if (!fleet || fleet.length === 0) return;
+    if (!from || !to) {
+      setFormError("Choisis le départ et la destination pour ces camions dans les suggestions.");
+      return;
+    }
+    setFormError("");
+    const newEntries: TourneeTruck[] = fleet.map((f, i) => ({
+      id: nextId.current++,
+      name: "Camion " + (entries.length + i + 1) + " — " + f.profile.name,
+      from,
+      to,
+      profile: f.profile,
+      status: "checking",
+      result: null,
+      error: "",
+    }));
+    setEntries((prev) => [...prev, ...newEntries]);
+    newEntries.forEach((e) => computeEntry(e));
+    setFleet(null);
     setTo(null);
   };
 
@@ -1168,6 +1260,20 @@ function TourneeScreen({
             />
             <PlaceInput label="Départ du camion" placeholder="Dépôt, adresse de départ…" token={token} place={from} onPick={setFrom} />
             <PlaceInput label="Destination du camion" placeholder="Adresse de livraison…" token={token} place={to} onPick={setTo} />
+            {fleet && fleet.length > 0 && (
+              <div className="rounded-xl bg-[var(--ok-bg)] p-3">
+                <p className="font-semibold text-[var(--ok)]">
+                  Flotte du matériel à transporter : {fleetSummary(fleet)}
+                </p>
+                <p className="mt-1 text-sm">
+                  Le départ et la destination ci-dessus seront utilisés pour chaque camion, avec
+                  ses propres limitations et son ADR.
+                </p>
+                <button type="button" onClick={addFleet} className={primaryBtn + " mt-3 w-full"}>
+                  <Plus size={20} aria-hidden /> Ajouter les {fleet.length} camions et vérifier
+                </button>
+              </div>
+            )}
             {formError && (
               <p role="alert" className="rounded-xl bg-[var(--danger-bg)] p-3 font-medium text-[var(--danger)]">{formError}</p>
             )}
@@ -1558,7 +1664,7 @@ function CamionsScreen({
 
 // ---------- chargement ----------
 
-function ChargementScreen({ presets }: { presets: Preset[] }) {
+function ChargementScreen({ presets, onFaireItineraire }: { presets: Preset[]; onFaireItineraire: (fleet: FleetTruck[]) => void }) {
   const [items, setItems] = useState<ChargementItem[]>([]);
   const [name, setName] = useState("");
   const [weightKg, setWeightKg] = useState("");
@@ -1572,6 +1678,16 @@ function ChargementScreen({ presets }: { presets: Preset[] }) {
 
   const result = useMemo(() => computeChargement(items, presets), [items, presets]);
   const preset32 = result.options.find((o) => o.key === "32");
+  // Flotte recommandée, un camion par chargement réel (détail par camion).
+  const fleet = useMemo<FleetTruck[]>(() => {
+    const best = result.best;
+    if (!best) return [];
+    const preset =
+      presets.find((p) => p.key === best.key) || FALLBACK_PRESETS.find((p) => p.key === best.key);
+    if (!preset) return [];
+    const count = result.loads.length > 0 ? result.loads.length : best.trucks;
+    return Array.from({ length: count }, () => ({ key: best.key, profile: preset.profile }));
+  }, [result, presets]);
 
   const parseNum = (raw: string): number => Number(raw.replace(",", ".").trim());
 
@@ -1606,15 +1722,6 @@ function ChargementScreen({ presets }: { presets: Preset[] }) {
     setHeightCm("");
     setQty("1");
     setStackable(true);
-    setFormError("");
-  };
-
-  const loadExample = () => {
-    idRef.current += 2;
-    setItems([
-      { id: "ex-1", name: "Palette", weightKg: 800, lengthCm: 120, widthCm: 80, heightCm: 100, qty: 8, stackable: true },
-      { id: "ex-2", name: "Machine", weightKg: 3500, lengthCm: 300, widthCm: 180, heightCm: 200, qty: 1, stackable: false },
-    ]);
     setFormError("");
   };
 
@@ -1700,9 +1807,6 @@ function ChargementScreen({ presets }: { presets: Preset[] }) {
         <div className="mt-4 flex flex-wrap gap-2">
           <button type="button" onClick={addItem} className={primaryBtn}>
             <Plus size={18} aria-hidden /> Ajouter l'article
-          </button>
-          <button type="button" onClick={loadExample} className={navyBtn}>
-            Charger un exemple
           </button>
           {items.length > 0 && (
             <button
@@ -1805,6 +1909,21 @@ function ChargementScreen({ presets }: { presets: Preset[] }) {
               {preset32.fillWeightPct} % du poids, {preset32.fillVolumePct} % du volume).
             </p>
           )}
+          <button
+            type="button"
+            onClick={() => onFaireItineraire(fleet)}
+            className="mt-4 flex items-center gap-2 rounded-xl bg-[var(--accent)] px-4 py-3 font-display text-xl font-semibold uppercase tracking-wide text-white"
+          >
+            <RouteIcon size={20} aria-hidden />
+            {fleet.length > 1
+              ? "Faire l'itinéraire avec ces " + fleet.length + " camions"
+              : "Faire l'itinéraire avec ce camion"}
+          </button>
+          <p className="mt-2 text-sm text-white/80">
+            {fleet.length > 1
+              ? "La Tournée s'ouvrira avec un camion par entrée (" + fleetSummary(fleet) + "), même trajet pour tous : tu saisiras le départ et la destination une fois."
+              : "L'itinéraire s'ouvrira avec ce camion déjà sélectionné : tu saisiras le départ et la destination."}
+          </p>
         </section>
       )}
 
@@ -2311,7 +2430,7 @@ function HelpScreen() {
     ],
     [
       "Tournée (exploitant)",
-      "Ajoute les camions un par un avec leur départ et leur destination : chacun reçoit son statut (accès possible, parcours difficile, VL uniquement, impossible) et le récapitulatif. Chaque camion a sa propre classe ADR. Le bouton « Envoyer au chauffeur » prépare le message complet (trajet, descriptif étape par étape, véhicule et classe ADR, verdict, dérogations) à copier ou envoyer par SMS/mail. La tournée peut être sauvegardée sur ton compte.",
+      "Ajoute les camions un par un avec leur départ et leur destination : chacun reçoit son statut (accès possible, parcours difficile, VL uniquement, impossible) et le récapitulatif. Chaque camion a sa propre classe ADR. Le bouton « Envoyer au chauffeur » prépare le message complet (trajet, descriptif étape par étape, véhicule et classe ADR, verdict, dérogations) à copier ou envoyer par SMS/mail. La tournée peut être sauvegardée sur ton compte. Quand la flotte vient de « Matériel à transporter », le départ et la destination sont saisis une fois pour tous les camions.",
     ],
     [
       "Mes camions",
@@ -2319,7 +2438,7 @@ function HelpScreen() {
     ],
     [
       "Matériel à transporter",
-      "Saisis une liste de matériel avec le poids et les dimensions de chaque article : l'appli estime combien de camions il faut et de quel type (semi-remorque 44 t, camion 32 t ou porteur plus petit), avec le détail article par article, camion par camion. Un article doit tenir dans le plateau du camion (longueur et largeur interchangeables). Le nombre de camions est le plus contraignant entre le poids (poids total divisé par la charge utile, arrondi au-dessus) et le volume (volume total divisé par le volume utile du plateau, arrondi au-dessus). Les charges utiles et les dimensions de plateau sont des valeurs standard françaises, affichées dans le tableau. C'est une estimation : la signalisation et le bon sens sur place font foi.",
+      "Saisis une liste de matériel avec le poids et les dimensions de chaque article : l'appli estime combien de camions il faut et de quel type (semi-remorque 44 t, camion 32 t ou porteur plus petit), avec le détail article par article, camion par camion. Un article doit tenir dans le plateau du camion (longueur et largeur interchangeables). Le nombre de camions est le plus contraignant entre le poids (poids total divisé par la charge utile, arrondi au-dessus) et le volume (volume total divisé par le volume utile du plateau, arrondi au-dessus). Les charges utiles et les dimensions de plateau sont des valeurs standard françaises, affichées dans le tableau. C'est une estimation : la signalisation et le bon sens sur place font foi. Le bouton « Faire l'itinéraire avec ces camions » envoie la flotte recommandée vers l'itinéraire (un seul camion : il est déjà sélectionné) ou vers la Tournée (plusieurs camions : un par entrée, même trajet pour tous) ; tu saisis ensuite le départ et la destination.",
     ],
     [
       "Feuille de route",
