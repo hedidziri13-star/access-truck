@@ -243,6 +243,12 @@ const routeResultSchema = z.object({
         }),
       ),
     }),
+    dialog: z.object({
+      status: z.enum(["ok", "loading", "error"]),
+      regulations: z.number(),
+      near: z.number(),
+      updatedAt: z.string().nullable(),
+    }),
     checkedAt: z.string(),
   }),
   errorMessage: z.string().nullable(),

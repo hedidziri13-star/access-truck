@@ -311,6 +311,12 @@ export function routeSheetText(input: {
     "Sources vérifiées le " + fmtDateTime(result.sources.checkedAt) +
       " : OpenStreetMap (limitations partout en France)" +
       (result.sources.osm.error ? " — n'a pas répondu, parcours à vérifier" : "") +
+      ", DiaLog (arrêtés officiels DGITM)" +
+      (result.sources.dialog.status === "ok"
+        ? result.sources.dialog.near > 0
+          ? " — " + result.sources.dialog.near + " arrêté(s) près du trajet"
+          : " — aucune donnée pour ce secteur"
+        : " — non disponible au moment du calcul") +
       ", data.gouv.fr en complément. La signalisation sur place fait foi.",
   );
   return lines.join("\n");

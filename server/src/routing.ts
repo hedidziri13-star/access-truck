@@ -170,6 +170,16 @@ export interface SourcesInfo {
     catalogError: boolean;
     datasets: { title: string; org: string; page: string | null; status: string; features: number; near: number }[];
   };
+  dialog: {
+    /** ok : flux lu ; loading : premier chargement en cours ; error : flux injoignable et aucun cache. */
+    status: "ok" | "loading" | "error";
+    /** restrictions de tonnage poids lourds lues dans le flux national. */
+    regulations: number;
+    /** restrictions dont la géométrie est près du trajet. */
+    near: number;
+    /** date de publication du flux DiaLog. */
+    updatedAt: string | null;
+  };
   checkedAt: string;
 }
 
@@ -1541,6 +1551,301 @@ async function fetchDataGouvTonnage(
   return { alerts, info };
 }
 
+// ---------- DiaLog (DGITM) : arrêtés officiels, en complément d'OSM ----------
+//
+// Source : « Base de données nationale de la réglementation de
+// circulation » (DiaLog, DGITM, Licence Ouverte 2.0), flux national
+// DATEX II : https://dialog.beta.gouv.fr/api/regulations/datex
+// (jeu data.gouv.fr 64947a4af5faf2f1f9eee299).
+//
+// Ce que le flux contient : les arrêtés de circulation numérisés par
+// les collectivités (communes, métropoles, départements) : interdiction
+// d'accès aux poids lourds au-dessus d'un tonnage, avec la géométrie
+// exacte du tronçon. Dans le flux, une restriction est un
+// <trafficRegulation> de type AccessRestriction / noEntry, avec une
+// condition véhicule heavyGoodsVehicle et un
+// <grossWeightCharacteristic> lessThanOrEqualTo X : X est le poids
+// maximum autorisé sur le tronçon (les véhicules au-dessus sont
+// interdits) — c'est confirmé par le texte même des arrêtés dans le
+// flux (ex. « Interdiction aux véhicules de +7,5T de la traversée de
+// l'agglomération de MAISSE » ↔ valeur 7,5).
+//
+// Limites à connaître : le flux ne couvre que les collectivités qui ont
+// numérisé leurs arrêtés (une petite partie de la France) — une absence
+// de donnée DiaLog pour un secteur ne veut PAS dire qu'il n'y a pas de
+// limitation ; l'appli le dit honnêtement (« à vérifier »). Les
+// restrictions DiaLog n'ont pas de valeur juridique : seul l'arrêté
+// fait foi, et la signalisation sur place prime toujours.
+//
+// Le flux national fait ~85 Mo : on ne le télécharge pas à chaque
+// calcul. Il est lu une fois, mis en cache en mémoire (24 h) et sur
+// disque (cache compact), puis rafraîchi en arrière-plan. Un calcul
+// fait pendant le premier chargement se passe de DiaLog et le signale
+// (« données en cours de chargement ») au lieu d'inventer un verdict.
+
+const DIALOG_URL = "https://dialog.beta.gouv.fr/api/regulations/datex";
+const DIALOG_TTL_MS = 24 * 3600 * 1000;
+
+interface DialogRestriction {
+  id: string;
+  authority: string;
+  street: string;
+  /** Poids maximum autorisé (t). null = interdiction totale aux poids lourds. */
+  weight: number | null;
+  pts: Pt[];
+  timeLimited: boolean;
+  since: string | null;
+}
+
+interface DialogIndex {
+  loadedAt: number;
+  publishedAt: string | null;
+  regulations: DialogRestriction[];
+}
+
+let dialogIndex: DialogIndex | null = null;
+let dialogRefresh: Promise<DialogIndex | null> | null = null;
+let dialogFailed = false;
+
+function dialogCachePath(): string | null {
+  if (process.env.DIALOG_CACHE_PATH) return process.env.DIALOG_CACHE_PATH;
+  // Sur Railway le volume persistant est monté sur /data (DATABASE_PATH=/data/app.db).
+  return "/data/dialog-cache.json";
+}
+
+function decodeXmlEntities(s: string): string {
+  return s
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&#039;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&");
+}
+
+function dialogGeomPts(geo: unknown): Pt[] {
+  const g = geo as { type?: string; coordinates?: unknown; geometries?: unknown[] };
+  if (!g || typeof g !== "object") return [];
+  if (g.type === "GeometryCollection" && Array.isArray(g.geometries)) {
+    const out: Pt[] = [];
+    for (const sub of g.geometries) {
+      out.push(...featureGeomPts({ geometry: sub as { coordinates?: unknown } }));
+    }
+    return out;
+  }
+  return featureGeomPts({ geometry: g as { coordinates?: unknown } });
+}
+
+/** Extrait les restrictions de tonnage poids lourds du flux DATEX II. */
+export function parseDialogXml(xml: string): DialogIndex | null {
+  const pubM = xml.match(/<com:publicationTime>([^<]+)<\/com:publicationTime>/);
+  const regulations: DialogRestriction[] = [];
+  const orders = xml.split("<trafficRegulationOrder ");
+  for (let oi = 1; oi < orders.length; oi++) {
+    const order = orders[oi];
+    if (!order) continue;
+    const idM = order.match(/<regulationId>([^<#<]+)/);
+    const authM = order.match(/<issuingAuthority>[\s\S]{0,400}?<com:value>([^<]+)<\/com:value>/);
+    const regs = order.split("<trafficRegulation>");
+    for (let ri = 1; ri < regs.length; ri++) {
+      const r = regs[ri];
+      if (!r) continue;
+      const statusM = r.match(/<status>([^<]+)<\/status>/);
+      if (statusM && statusM[1] !== "active") continue;
+      if (!/accessRestrictionType>noEntry</.test(r)) continue;
+      const vtM = r.match(/<com:vehicleType>([^<]+)<\/com:vehicleType>/);
+      if (!vtM || vtM[1] !== "heavyGoodsVehicle") continue;
+      // Poids maximum autorisé ; absent = interdiction totale aux poids
+      // lourds sur le tronçon (on le garde aussi, en alerte « hgv »).
+      const wM = r.match(/<com:grossVehicleWeight>([^<]+)<\/com:grossVehicleWeight>/);
+      const weight = wM && wM[1] ? parseWeightValue(wM[1]) : null;
+      const geomM = r.match(/<dx:geoJsonGeometry>([\s\S]+?)<\/dx:geoJsonGeometry>/);
+      const geomRaw = geomM ? geomM[1] : undefined;
+      if (!geomRaw) continue;
+      let geo: unknown;
+      try {
+        geo = JSON.parse(decodeXmlEntities(geomRaw));
+      } catch {
+        continue;
+      }
+      const pts = dialogGeomPts(geo);
+      if (!pts.length) continue;
+      // Arrêtés temporaires terminés : on ne les signale plus.
+      const endM = r.match(/<com:overallEndTime>([^<]+)<\/com:overallEndTime>/);
+      const endRaw = endM ? endM[1] : undefined;
+      if (endRaw && Date.parse(endRaw) < Date.now()) continue;
+      const startM = r.match(/<com:overallStartTime>([^<]+)<\/com:overallStartTime>/);
+      const startRaw = startM ? startM[1] : undefined;
+      const streetM =
+        r.match(/<loc:locationDescription>[\s\S]{0,300}?<com:value>([^<]+)<\/com:value>/) ||
+        r.match(/<loc:roadName>([^<]+)<\/loc:roadName>/);
+      const streetRaw = streetM ? streetM[1] : undefined;
+      const idRaw = idM ? idM[1] : undefined;
+      const authRaw = authM ? authM[1] : undefined;
+      regulations.push({
+        id: idRaw ? idRaw.trim() : "arrêté DiaLog",
+        authority: authRaw ? decodeXmlEntities(authRaw).trim() : "",
+        street: streetRaw ? decodeXmlEntities(streetRaw).trim() : "Tronçon limité en tonnage",
+        weight,
+        pts,
+        timeLimited: /<com:recurringTimePeriodOfDay>/.test(r),
+        since: startRaw ? startRaw.slice(0, 10) : null,
+      });
+    }
+  }
+  if (!regulations.length) return null;
+  const publishedAt = pubM ? pubM[1] : undefined;
+  return { loadedAt: Date.now(), publishedAt: publishedAt ?? null, regulations };
+}
+
+async function refreshDialogIndex(): Promise<DialogIndex | null> {
+  if (dialogRefresh) return dialogRefresh;
+  dialogRefresh = (async () => {
+    try {
+      const r = await fetchWithTimeout(
+        DIALOG_URL,
+        { headers: { Accept: "application/xml, text/xml" } },
+        180000,
+      );
+      if (!r.ok) throw new Error("dialog http " + r.status);
+      const parsed = parseDialogXml(await r.text());
+      if (!parsed) throw new Error("dialog empty");
+      dialogIndex = parsed;
+      dialogFailed = false;
+      // Cache disque compact (best effort) pour redémarrage à froid.
+      const path = dialogCachePath();
+      if (path) {
+        try {
+          const { writeFile, mkdir } = await import("node:fs/promises");
+          const { dirname } = await import("node:path");
+          await mkdir(dirname(path), { recursive: true });
+          await writeFile(path, JSON.stringify(parsed), "utf8");
+        } catch {
+          // le cache disque est un bonus, pas une obligation
+        }
+      }
+      return parsed;
+    } catch {
+      dialogFailed = true;
+      return dialogIndex;
+    } finally {
+      dialogRefresh = null;
+    }
+  })();
+  return dialogRefresh;
+}
+
+async function loadDialogCacheFromDisk(): Promise<void> {
+  const path = dialogCachePath();
+  if (!path) return;
+  try {
+    const { readFile } = await import("node:fs/promises");
+    const parsed = JSON.parse(await readFile(path, "utf8")) as DialogIndex;
+    if (parsed && Array.isArray(parsed.regulations) && parsed.regulations.length) {
+      dialogIndex = parsed;
+    }
+  } catch {
+    // pas de cache disque : le flux sera téléchargé en arrière-plan
+  }
+}
+
+/** Pré-chargement DiaLog au démarrage du serveur (non bloquant). */
+export function warmDialogCache(): void {
+  void loadDialogCacheFromDisk().then(() => {
+    if (!dialogIndex || Date.now() - dialogIndex.loadedAt > DIALOG_TTL_MS) void refreshDialogIndex();
+  });
+}
+
+function dialogSnapshot(): { index: DialogIndex | null; status: "ok" | "loading" | "error" } {
+  if (dialogIndex) {
+    if (Date.now() - dialogIndex.loadedAt > DIALOG_TTL_MS && !dialogRefresh) void refreshDialogIndex();
+    return { index: dialogIndex, status: "ok" };
+  }
+  if (!dialogRefresh) void refreshDialogIndex();
+  return { index: null, status: dialogFailed ? "error" : "loading" };
+}
+
+async function fetchDialogTonnage(
+  p: VehicleProfile,
+  ctx: RouteContext,
+  targets: Place[],
+  originalWeight: number,
+): Promise<{ alerts: AlertDraft[]; info: SourcesInfo["dialog"] }> {
+  const snap = dialogSnapshot();
+  if (!snap.index) {
+    return { alerts: [], info: { status: snap.status, regulations: 0, near: 0, updatedAt: null } };
+  }
+  const idx = snap.index;
+  const info: SourcesInfo["dialog"] = { status: "ok", regulations: idx.regulations.length, near: 0, updatedAt: idx.publishedAt };
+  const alerts: AlertDraft[] = [];
+  // Pré-filtre par bbox : le flux national ne concerne qu'une petite
+  // partie du trajet.
+  const pad = 0.05;
+  const inBbox = (pt: Pt) =>
+    pt[0] >= ctx.bbox.minLat - pad && pt[0] <= ctx.bbox.maxLat + pad &&
+    pt[1] >= ctx.bbox.minLng - pad && pt[1] <= ctx.bbox.maxLng + pad;
+  const seen = new Set<string>();
+  for (const reg of idx.regulations) {
+    if (!reg.pts.some(inBbox)) continue;
+    const rel = geometryRelation(ctx, reg.pts, 45, false);
+    if (!rel || rel.dist > 1600) continue;
+    const distTargets = targets.map((t) => distMeters([rel.lat, rel.lng], [t.lat, t.lng]));
+    const sourceLine =
+      "DiaLog (DGITM) — arrêté « " + reg.id + " »" +
+      (reg.authority ? " (" + reg.authority + ")" : "") +
+      (reg.since ? ", en vigueur depuis " + reg.since.slice(0, 4) : "") +
+      (reg.timeLimited ? " — restriction à certaines heures seulement" : "") +
+      ". Les restrictions DiaLog n'ont pas de valeur juridique, seul l'arrêté fait foi.";
+    const action = rel.travelled
+      ? "cette restriction est sur un tronçon de ton itinéraire : vérifie la signalisation avant de t'engager, et ne passe pas si le panneau confirme l'interdiction."
+      : rel.dist <= 70
+        ? "cette restriction est sur ton itinéraire ou juste à côté : vérifie la signalisation avant de t'engager, et ne passe pas si le panneau confirme l'interdiction."
+        : "elle est à environ " +
+          (rel.dist < 1000 ? Math.round(rel.dist / 50) * 50 + " m" : fmtNum(rel.dist / 1000, 1) + " km") +
+          " de ton itinéraire, qui l'évite déjà : ne l'emprunte pas en raccourci.";
+    const key = (reg.weight ?? "hgv") + "|" + reg.street + "|" + rel.lat.toFixed(2) + "," + rel.lng.toFixed(2);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (reg.weight == null) {
+      // Interdiction totale aux poids lourds (sans seuil de tonnage).
+      const hgvDerog = rel.travelled || isNearTargetStreet({ road: reg.street, dist: rel.dist, distTargets }, targets);
+      alerts.push({
+        kind: "hgv",
+        road: reg.street,
+        limit: 3.5,
+        travelled: rel.travelled,
+        distM: Math.round(rel.dist),
+        cumKm: Math.round(rel.cumKm * 10) / 10,
+        lat: rel.lat,
+        lng: rel.lng,
+        source: "dialog",
+        link: null,
+        distTargets,
+        sev: "red",
+        derogation: hgvDerog,
+        title: hgvDerog
+          ? "Dérogation nécessaire ici : interdit aux poids lourds sur " + reg.street
+          : "Interdit aux poids lourds sur " + reg.street,
+        lines: [
+          ["Interdit à", "tous les poids lourds, donc à ton " + fmtT(originalWeight) + "."],
+          ["Ce que fait l'itinéraire", action],
+          ["Source", sourceLine],
+        ],
+      });
+      info.near++;
+      continue;
+    }
+    const alert = buildWeightAlert(
+      reg.weight, reg.street, rel, distTargets, targets, p, originalWeight,
+      sourceLine, null, "dialog",
+    );
+    if (!alert) continue;
+    info.near++;
+    alerts.push(alert);
+  }
+  return { alerts, info };
+}
+
 // ---------- orchestration ----------
 
 function adrReminder(p: VehicleProfile, advised: boolean): RouteComputation["adrReminder"] {
@@ -1642,22 +1947,26 @@ export async function computeRoute(input: {
   let sources: SourcesInfo = {
     osm: { chunks: 0, failedChunks: 0, error: true, anchors: 0, radiusM: 0, routeKm: 0 },
     dataGouv: { departments: [], catalogError: true, datasets: [] },
+    dialog: { status: "loading", regulations: 0, near: 0, updatedAt: null },
     checkedAt: new Date().toISOString(),
   };
   if (allPoints.length >= 2) {
     const ctx = routeContext(allPoints);
-    const [osm, dg] = await Promise.all([
+    const [osm, dg, dlg] = await Promise.all([
       fetchOsmRestrictions(allPoints, effectiveProfile, ctx, targets),
       fetchDataGouvTonnage(allPoints, effectiveProfile, ctx, targets, profile.weight).catch(() => ({
         alerts: [] as AlertDraft[],
         info: { departments: [] as string[], catalogError: true, datasets: [] as SourcesInfo["dataGouv"]["datasets"] },
       })),
+      fetchDialogTonnage(effectiveProfile, ctx, targets, profile.weight),
     ]);
     const osmAlerts = osm.info.error
       ? []
       : buildOsmAlerts(osm.elements, effectiveProfile, ctx, targets, profile.weight, advised);
-    // Fusion : une limitation data.gouv.fr déjà vue dans OSM (même limite,
-    // à moins de 300 m) n'est pas affichée deux fois.
+    // Fusion : une limitation déjà vue dans une autre source (même limite,
+    // à moins de 300 m) n'est pas affichée deux fois. Les alertes d'une
+    // même source ne se dédupliquent pas entre elles : deux rues
+    // différentes avec la même limite restent deux alertes.
     const merged = osmAlerts.slice();
     for (const a of dg.alerts) {
       const dup = osmAlerts.some(
@@ -1665,8 +1974,18 @@ export async function computeRoute(input: {
       );
       if (!dup) merged.push(a);
     }
+    const beforeDialog = merged.slice();
+    for (const a of dlg.alerts) {
+      const dup = beforeDialog.some(
+        (o) =>
+          o.kind === a.kind &&
+          (a.kind === "weight" ? o.limit === a.limit : normalizeText(o.road) === normalizeText(a.road)) &&
+          distMeters([o.lat, o.lng], [a.lat, a.lng]) <= 300,
+      );
+      if (!dup) merged.push(a);
+    }
     alerts = merged;
-    sources = { osm: osm.info, dataGouv: dg.info, checkedAt: new Date().toISOString() };
+    sources = { osm: osm.info, dataGouv: dg.info, dialog: dlg.info, checkedAt: new Date().toISOString() };
   } else if (targets.length) {
     // Aucun itinéraire (accès impossible) : on cherche quand même la
     // raison autour de la destination finale.
@@ -1678,6 +1997,9 @@ export async function computeRoute(input: {
       alerts = osm.info.error ? [] : buildOsmAlerts(osm.elements, profile, ctx, targets, profile.weight, false);
       sources = { ...sources, osm: osm.info };
     }
+    const dlg = await fetchDialogTonnage(profile, ctx, targets, profile.weight);
+    if (dlg.alerts.length) alerts = [...alerts, ...dlg.alerts];
+    sources = { ...sources, dialog: dlg.info };
   }
 
   // Commune précise de chaque alerte (géocodage inverse API Adresse).
@@ -1816,11 +2138,11 @@ export async function computeRoute(input: {
     } else if (derogationLines.length) {
       verdictLines.push("Avec le " + fmtT(profile.weight) + ", il faut la dérogation ou l'autorisation signalée ci-dessous ; sinon, engage un véhicule sous la limite indiquée.");
     }
-  } else if (sources.osm.error) {
+  } else if (sources.osm.error && sources.dataGouv.catalogError && sources.dialog.status !== "ok") {
     verdict = "verify";
     verdictTitle = "Parcours à vérifier";
     verdictLines.push(
-      "L'itinéraire du " + fmtT(profile.weight) + " existe, mais la recherche des limitations OpenStreetMap n'a pas répondu : impossible de confirmer l'absence de limitation de tonnage, de pont bas ou d'interdiction sur ce trajet.",
+      "L'itinéraire du " + fmtT(profile.weight) + " existe, mais aucune source de limitations n'a répondu (OpenStreetMap, data.gouv.fr et DiaLog) : impossible de confirmer l'absence de limitation de tonnage, de pont bas ou d'interdiction sur ce trajet.",
     );
   } else {
     verdict = "ok";
@@ -1828,9 +2150,29 @@ export async function computeRoute(input: {
     verdictLines.push(
       "L'itinéraire du " + fmtT(profile.weight) + " atteint chaque arrêt, et aucune limitation bloquante n'a été trouvée sur le trajet dans les sources consultées.",
     );
-    if (sources.osm.failedChunks > 0) {
+    if (sources.osm.error) {
+      verdictLines.push(
+        "Attention : la recherche OpenStreetMap n'a pas répondu, la vérification est partielle — à vérifier sur place.",
+      );
+    } else if (sources.osm.failedChunks > 0) {
       verdictLines.push(
         "Attention : " + sources.osm.failedChunks + " tronçon(s) de la recherche OpenStreetMap n'ont pas répondu, la vérification est partielle.",
+      );
+    }
+    // Honnêteté sur DiaLog : le flux ne couvre que les collectivités qui
+    // ont numérisé leurs arrêtés. Une absence de donnée DiaLog pour un
+    // secteur ne veut pas dire qu'il n'y a pas de limitation : on le dit.
+    if (sources.dialog.status === "loading") {
+      verdictLines.push(
+        "DiaLog (arrêtés officiels) : données en cours de chargement au moment du calcul — la zone n'a pas encore été vérifiée dans les arrêtés officiels, à vérifier sur place.",
+      );
+    } else if (sources.dialog.status === "error") {
+      verdictLines.push(
+        "DiaLog (arrêtés officiels) : données non disponibles au moment du calcul — la zone n'a pas pu être vérifiée dans les arrêtés officiels, à vérifier sur place.",
+      );
+    } else if (sources.dialog.near === 0) {
+      verdictLines.push(
+        "DiaLog (arrêtés officiels) : aucune donnée pour ce secteur — la commune n'a peut-être pas numérisé ses arrêtés, la zone reste à vérifier sur place.",
       );
     }
   }

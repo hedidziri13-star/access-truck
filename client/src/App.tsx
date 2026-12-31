@@ -982,7 +982,7 @@ function ItineraireScreen({
           {calculating && (
             <p role="status" className="text-sm text-[var(--dim)]">
               Itinéraire poids lourd, cascade si le camion ne passe pas, puis recherche des
-              limitations de tonnage sur tout le trajet (OpenStreetMap + data.gouv.fr)…
+              limitations de tonnage sur tout le trajet (OpenStreetMap + DiaLog + data.gouv.fr)…
             </p>
           )}
           {error && (
@@ -2468,7 +2468,7 @@ function HelpScreen() {
     ],
     [
       "Limitations et dérogations",
-      "L'appli cherche automatiquement les limitations de tonnage, ponts bas et interdictions sur tout le trajet, partout en France : OpenStreetMap est la source principale, data.gouv.fr complète là où un jeu de données existe et est lisible. Quand ton camion doit passer par un tronçon limité, elle indique « Dérogation nécessaire ici » avec le lieu exact et la limite chiffrée ; pour les matières dangereuses, « Autorisation nécessaire ici ». L'appli signale seulement : la demande de dérogation ou d'autorisation reste à faire par les utilisateurs. L'encadré « Sources vérifiées » dit honnêtement quand une source ne répond pas ou ne couvre pas la zone.",
+      "L'appli cherche automatiquement les limitations de tonnage, ponts bas et interdictions sur tout le trajet, partout en France : OpenStreetMap est la source principale, DiaLog (arrêtés officiels de l'État, DGITM) et data.gouv.fr complètent là où un jeu de données existe et est lisible. Quand ton camion doit passer par un tronçon limité, elle indique « Dérogation nécessaire ici » avec le lieu exact et la limite chiffrée ; pour les matières dangereuses, « Autorisation nécessaire ici ». L'appli signale seulement : la demande de dérogation ou d'autorisation reste à faire par les utilisateurs. L'encadré « Sources vérifiées » dit honnêtement quand une source ne répond pas ou ne couvre pas la zone.",
     ],
     [
       "Tournée (exploitant)",
@@ -2492,7 +2492,7 @@ function HelpScreen() {
     ],
     [
       "Limites à connaître",
-      "Les données viennent d'OpenStreetMap et de data.gouv.fr : une limitation peut manquer ou être périmée. La signalisation sur place fait toujours foi, et le conducteur reste responsable de son itinéraire, des dérogations et de la réglementation ADR.",
+      "Les données viennent d'OpenStreetMap, de DiaLog (DGITM, arrêtés officiels) et de data.gouv.fr : une limitation peut manquer ou être périmée. La signalisation sur place fait toujours foi, et le conducteur reste responsable de son itinéraire, des dérogations et de la réglementation ADR.",
     ],
   ];
   return (

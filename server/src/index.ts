@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import { dirname } from "node:path";
 import { Actions } from "./actions";
 import { getDb } from "./db";
+import { warmDialogCache } from "./routing";
 import { ownerEmailEnv, type Ctx } from "./sdk";
 
 const PORT = Number(process.env.PORT || 3000);
@@ -98,6 +99,9 @@ async function serveStatic(pathname: string): Promise<Response | null> {
 
 // Migrations au démarrage : la base est prête avant la première requête.
 getDb();
+
+// DiaLog (arrêtés officiels) : pré-chargement en arrière-plan, non bloquant.
+warmDialogCache();
 
 Bun.serve({
   port: PORT,

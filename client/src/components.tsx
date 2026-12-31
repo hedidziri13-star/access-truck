@@ -861,7 +861,7 @@ function AlertCard({ alert }: { alert: RouteResult["alerts"][number] }) {
 }
 
 export function SourcesPanel({ result, profile }: { result: RouteResult; profile?: Profile }) {
-  const { osm, dataGouv } = result.sources;
+  const { osm, dataGouv, dialog } = result.sources;
   return (
     <section
       aria-label="Sources vérifiées"
@@ -904,6 +904,28 @@ export function SourcesPanel({ result, profile }: { result: RouteResult; profile
                           : "pas de format lisible automatiquement"),
                   )
                   .join(" ; ") + "."}
+        </li>
+        <li>
+          <span className="font-semibold">DiaLog (arrêtés officiels, DGITM) :</span>{" "}
+          {dialog.status === "error"
+            ? "données non disponibles au moment du calcul — la zone n'a pas pu être vérifiée dans les arrêtés officiels."
+            : dialog.status === "loading"
+              ? "données en cours de chargement — la zone n'a pas encore été vérifiée dans les arrêtés officiels."
+              : dialog.regulations === 0
+                ? "aucun arrêté de tonnage lu dans le flux national."
+                : dialog.near === 0
+                  ? "aucun arrêté de tonnage pour ce secteur (" + dialog.regulations + " arrêtés lus au niveau national) — la commune n'a peut-être pas numérisé ses arrêtés, à vérifier sur place."
+                  : dialog.near + " arrêté(s) de tonnage près du trajet, sur " + dialog.regulations + " lus au niveau national."}{" "}
+          Les restrictions DiaLog n'ont pas de valeur juridique, seul l'arrêté fait foi ; la
+          signalisation sur place fait foi.{" "}
+          <a
+            href="https://dialog.beta.gouv.fr/carte"
+            target="_blank"
+            rel="noopener"
+            className="font-medium text-[var(--navy)] underline dark:text-[var(--accent)]"
+          >
+            Voir la carte DiaLog
+          </a>
         </li>
         <li>
           <span className="font-semibold">Itinéraire :</span> calculateur poids lourd OpenStreetMap
