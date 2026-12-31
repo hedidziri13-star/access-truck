@@ -1,5 +1,5 @@
-# Build : Bun 1.3.10, install des dépendances npm, build client + serveur.
-FROM oven/bun:1.3.10 AS build
+# Build : Bun 1.4.4, install des dépendances npm, build client + serveur.
+FROM oven/bun:1.4.4 AS build
 WORKDIR /app
 COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile
@@ -9,7 +9,7 @@ RUN bun run build
 # Exécution : le serveur bundle (server/dist) + le client (client/dist) +
 # les migrations (drizzle/). Aucune node_modules nécessaire à l'exécution
 # (Bun.build a tout regroupé dans server/dist/index.js, sauf bun:sqlite).
-FROM oven/bun:1.3.10-slim
+FROM oven/bun:1.4.4-slim
 WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=build /app/server/dist ./server/dist
