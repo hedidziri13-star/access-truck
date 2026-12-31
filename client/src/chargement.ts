@@ -1,6 +1,10 @@
 // Chargement : à partir d'une liste de matériel (poids et dimensions),
 // estime combien de camions il faut et de quel type.
 //
+// Chaque article est rectangulaire (longueur, largeur, hauteur) ou un tube
+// (longueur et diamètre) : un tube est compté comme un rectangle de
+// longueur × diamètre × diamètre, c'est-à-dire son encombrement.
+//
 // Estimation seulement : le nombre de camions est le plus contraignant
 // entre le poids et le volume ; le détail par camion est un remplissage
 // simple (articles les plus gros d'abord), pas un plan de chargement au
@@ -11,15 +15,22 @@
 
 import { fmtNum, fmtT, type Preset } from "./lib";
 
+export type ChargementShape = "rect" | "tube";
+
 export interface ChargementItem {
   id: string;
   name: string;
+  /** Forme de l'article : rectangulaire ou tube. */
+  shape: ChargementShape;
   /** Poids d'un article, en kg. */
   weightKg: number;
-  /** Dimensions d'un article, en cm. */
+  /** Dimensions d'un article, en cm. Pour un tube, seule la longueur
+   *  compte ici ; largeur et hauteur sont le diamètre (voir diameterCm). */
   lengthCm: number;
   widthCm: number;
   heightCm: number;
+  /** Diamètre d'un tube, en cm (0 pour un article rectangulaire). */
+  diameterCm: number;
   qty: number;
   stackable: boolean;
 }
@@ -77,19 +88,28 @@ export function specVolumeM3(spec: LoadingSpec): number {
   return spec.bedLengthM * spec.bedWidthM * spec.bedHeightM;
 }
 
+/** Dimensions utiles d'un article, en mètres : pour un tube, le diamètre
+ *  sert de largeur et de hauteur (encombrement longueur × diamètre × diamètre). */
+export function itemDims(item: ChargementItem): { lengthM: number; widthM: number; heightM: number } {
+  if (item.shape === "tube") {
+    const d = item.diameterCm / 100;
+    return { lengthM: item.lengthCm / 100, widthM: d, heightM: d };
+  }
+  return { lengthM: item.lengthCm / 100, widthM: item.widthCm / 100, heightM: item.heightCm / 100 };
+}
+
 export function itemVolumeM3(item: ChargementItem): number {
-  return (item.lengthCm / 100) * (item.widthCm / 100) * (item.heightCm / 100);
+  const d = itemDims(item);
+  return d.lengthM * d.widthM * d.heightM;
 }
 
 /** L'article tient-il dans le plateau (longueur et largeur interchangeables) ? */
 export function fitsInBed(item: ChargementItem, spec: LoadingSpec): boolean {
-  const l = item.lengthCm / 100;
-  const w = item.widthCm / 100;
-  const h = item.heightCm / 100;
-  if (h > spec.bedHeightM) return false;
+  const d = itemDims(item);
+  if (d.heightM > spec.bedHeightM) return false;
   return (
-    (l <= spec.bedLengthM && w <= spec.bedWidthM) ||
-    (w <= spec.bedLengthM && l <= spec.bedWidthM)
+    (d.lengthM <= spec.bedLengthM && d.widthM <= spec.bedWidthM) ||
+    (d.widthM <= spec.bedLengthM && d.lengthM <= spec.bedWidthM)
   );
 }
 
@@ -108,6 +128,14 @@ function fmtDim(m: number): string {
 
 export function fmtBed(spec: LoadingSpec): string {
   return fmtDim(spec.bedLengthM) + " × " + fmtDim(spec.bedWidthM) + " × " + fmtDim(spec.bedHeightM) + " m";
+}
+
+/** Dimensions d'un article telles qu'elles s'affichent dans la liste. */
+export function fmtItemDims(item: ChargementItem): string {
+  if (item.shape === "tube") {
+    return "Tube — " + item.lengthCm + " × Ø " + item.diameterCm + " cm";
+  }
+  return item.lengthCm + " × " + item.widthCm + " × " + item.heightCm + " cm";
 }
 
 export interface ChargementOption {
@@ -158,9 +186,11 @@ export interface ChargementResult {
 }
 
 export function computeChargement(items: ChargementItem[], presets: Preset[]): ChargementResult {
-  const valid = items.filter(
-    (it) => it.qty >= 1 && it.weightKg > 0 && it.lengthCm > 0 && it.widthCm > 0 && it.heightCm > 0,
-  );
+  const valid = items.filter((it) => {
+    if (it.qty < 1 || it.weightKg <= 0 || it.lengthCm <= 0) return false;
+    if (it.shape === "tube") return it.diameterCm > 0;
+    return it.widthCm > 0 && it.heightCm > 0;
+  });
   const totalWeightKg = valid.reduce((s, it) => s + it.weightKg * it.qty, 0);
   const totalVolumeM3 = valid.reduce((s, it) => s + itemVolumeM3(it) * it.qty, 0);
   const unitCount = valid.reduce((s, it) => s + it.qty, 0);
@@ -250,9 +280,10 @@ export function computeChargement(items: ChargementItem[], presets: Preset[]): C
     const units: Unit[] = [];
     for (const it of valid) {
       const realVol = itemVolumeM3(it);
+      const dims = itemDims(it);
       const effVol = it.stackable
         ? realVol
-        : (it.lengthCm / 100) * (it.widthCm / 100) * best.spec.bedHeightM;
+        : dims.lengthM * dims.widthM * best.spec.bedHeightM;
       for (let i = 0; i < it.qty; i++) {
         units.push({ name: it.name, weightKg: it.weightKg, realVol, effVol });
       }
