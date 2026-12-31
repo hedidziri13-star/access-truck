@@ -842,6 +842,17 @@ function weightLimitFromTags(tags: Record<string, string>): { limit: number; tag
   return best;
 }
 
+/** Normalise un nom de rue pour la comparaison : minuscules, sans accents,
+ *  sans ponctuation ni articles (« du », « de », « le »…) — « Boulevard du
+ *  Général Leclerc » et « Boulevard Général Leclerc » sont la même rue. */
+function normalizeStreetName(s: string): string {
+  return (" " + s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "") + " ")
+    .replace(/[^a-z0-9 ]/g, " ")
+    .replace(/\s+(du|de|des|le|la|les|au|aux)\s+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function isNearTargetStreet(
   b: { road: string; dist: number; distTargets: number[] },
   targets: Place[],
@@ -849,8 +860,12 @@ function isNearTargetStreet(
   for (let i = 0; i < targets.length; i++) {
     const distT = b.distTargets[i];
     if (distT == null) continue;
-    const road = (b.road || "").toLowerCase().replace(/\s*\(.*\)$/, "");
-    const label = (targets[i] as Place).label.toLowerCase();
+    // Une limitation à moins de 200 m du point de livraison est sur la
+    // rue de livraison (ou son accès immédiat), même si le libellé de
+    // l'adresse ne porte pas le nom de la rue.
+    if (distT <= 200) return true;
+    const road = normalizeStreetName((b.road || "").replace(/\s*\(.*\)$/, ""));
+    const label = normalizeStreetName((targets[i] as Place).label);
     const sameStreet = road.length > 3 && label.indexOf(road) >= 0;
     if ((sameStreet && distT <= 700) || (distT <= 400 && b.dist <= 60)) return true;
   }
@@ -2119,6 +2134,13 @@ export async function computeRoute(input: {
     verdictTitle = "Parcours difficile";
     const diffLeg = legs.find((l) => l.status === "difficult");
     if (diffLeg?.reason) verdictLines.push(diffLeg.reason);
+    // Même quand le calculateur ne fait pas passer le camion, l'accès
+    // reste possible avec la dérogation signalée ci-dessous.
+    if (derogationLines.length) {
+      verdictLines.push(
+        "Avec le " + fmtT(profile.weight) + ", l'accès est possible mais il faut la dérogation ou l'autorisation signalée ci-dessous ; sinon, engage un véhicule sous la limite indiquée.",
+      );
+    }
     if (cascadeVehicle) {
       recommendedVehicle = { name: cascadeVehicle.name, specs: vehicleSpecs(cascadeVehicle), use: cascadeVehicle.use };
       verdictLines.push("Véhicule à engager : " + cascadeVehicle.name + " (" + vehicleSpecs(cascadeVehicle) + ").");
@@ -2130,13 +2152,19 @@ export async function computeRoute(input: {
       "L'itinéraire du " + fmtT(profile.weight) + " existe, mais une restriction bloquante barre un tronçon du trajet ou la rue d'un arrêt.",
     );
     const reco = recommendFromBlockers(nearBlockers, profile);
+    // L'accès reste possible avec le camion choisi : c'est la dérogation
+    // (ou l'autorisation) qui débloque — le véhicule plus petit n'est
+    // que l'alternative, pas la seule option.
+    if (derogationLines.length) {
+      verdictLines.push(
+        "Avec le " + fmtT(profile.weight) + ", l'accès est possible mais il faut la dérogation ou l'autorisation signalée ci-dessous ; sinon, engage un véhicule sous la limite indiquée.",
+      );
+    }
     if (reco.adr) {
       verdictLines.push("Le blocage concerne les matières dangereuses : une autorisation de livraison est nécessaire, aucun véhicule plus petit ne règle ce point.");
     } else if (reco.vehicle) {
       recommendedVehicle = { name: reco.vehicle.name, specs: vehicleSpecs(reco.vehicle), use: reco.vehicle.use };
       verdictLines.push("Véhicule à engager : " + reco.vehicle.name + " (" + vehicleSpecs(reco.vehicle) + ").");
-    } else if (derogationLines.length) {
-      verdictLines.push("Avec le " + fmtT(profile.weight) + ", il faut la dérogation ou l'autorisation signalée ci-dessous ; sinon, engage un véhicule sous la limite indiquée.");
     }
   } else if (sources.osm.error && sources.dataGouv.catalogError && sources.dialog.status !== "ok") {
     verdict = "verify";

@@ -960,6 +960,11 @@ export function ResultView({
   const [showManeuvers, setShowManeuvers] = useState(true);
   const spokenFor = useRef<string>("");
 
+  // Voix : pour un parcours difficile, on dit d'abord que l'accès reste
+  // possible avec la dérogation (ou l'autorisation) — le véhicule plus
+  // petit n'est que l'alternative.
+  const weightDerog = result.alerts.some((a) => a.derogation && a.kind === "weight");
+  const hazmatDerog = result.alerts.some((a) => a.derogation && a.kind === "hazmat");
   const voicePhrase =
     result.verdict === "vl"
       ? "Accès V L uniquement, type voiture. " + (result.verdictLines[1] || "")
@@ -967,9 +972,16 @@ export function ResultView({
         ? "Accès impossible en véhicule. " + (result.verdictLines[1] || result.verdictLines[0] || "")
         : result.verdict === "difficult"
           ? "Parcours difficile. " +
-            (result.recommendedVehicle
-              ? "Véhicule à engager : " + result.recommendedVehicle.name + "."
-              : result.derogationLines[0] || "")
+            (weightDerog
+              ? "Accès possible en " + fmtT(profile.weight) + " avec une dérogation de tonnage. " +
+                (result.recommendedVehicle
+                  ? "Sinon, véhicule à engager : " + result.recommendedVehicle.name + "."
+                  : "")
+              : hazmatDerog
+                ? "Accès possible avec une autorisation de livraison. "
+                : result.recommendedVehicle
+                  ? "Véhicule à engager : " + result.recommendedVehicle.name + "."
+                  : "")
           : null;
 
   useEffect(() => {
