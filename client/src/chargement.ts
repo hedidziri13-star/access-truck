@@ -1,0 +1,313 @@
+// Chargement : à partir d'une liste de matériel (poids et dimensions),
+// estime combien de camions il faut et de quel type.
+//
+// Estimation seulement : le nombre de camions est le plus contraignant
+// entre le poids et le volume ; le détail par camion est un remplissage
+// simple (articles les plus gros d'abord), pas un plan de chargement au
+// centimètre près. Un article non empilable réserve la hauteur utile
+// au-dessus de lui dans le détail par camion. Les charges utiles et les
+// dimensions de plateau sont des valeurs standard françaises, affichées
+// dans l'interface. La signalisation et le bon sens sur place font foi.
+
+import { fmtNum, fmtT, type Preset } from "./lib";
+
+export interface ChargementItem {
+  id: string;
+  name: string;
+  /** Poids d'un article, en kg. */
+  weightKg: number;
+  /** Dimensions d'un article, en cm. */
+  lengthCm: number;
+  widthCm: number;
+  heightCm: number;
+  qty: number;
+  stackable: boolean;
+}
+
+export interface LoadingSpec {
+  /** Charge utile, en kg. */
+  payloadKg: number;
+  /** Dimensions utiles du plateau / de la caisse, en m. */
+  bedLengthM: number;
+  bedWidthM: number;
+  bedHeightM: number;
+  /** true = valeurs standard françaises affichées (pas mesurées sur le véhicule). */
+  standard: boolean;
+}
+
+/**
+ * Valeurs standard françaises par profil : charge utile et plateau.
+ * Le profil de l'appli donne le PTAC et le gabarit du véhicule, pas la
+ * charge utile ni le plateau — d'où ces valeurs standard, affichées.
+ */
+export const LOADING_SPECS: Record<string, LoadingSpec> = {
+  // Semi-remorque : tare ~15 t, remorque standard 13,60 × 2,48 m, hauteur utile 2,70 m.
+  "44": { payloadKg: 29000, bedLengthM: 13.6, bedWidthM: 2.48, bedHeightM: 2.7, standard: true },
+  // Porteur 32 t : tare ~13 t, caisse ~7,60 × 2,48 m, hauteur utile 2,60 m.
+  "32": { payloadKg: 19000, bedLengthM: 7.6, bedWidthM: 2.48, bedHeightM: 2.6, standard: true },
+  // Porteur 26 t : tare ~11 t, caisse ~7,20 × 2,48 m, hauteur utile 2,60 m.
+  "26": { payloadKg: 15000, bedLengthM: 7.2, bedWidthM: 2.48, bedHeightM: 2.6, standard: true },
+  // Porteur 19 t : tare ~8 t, caisse ~6,20 × 2,48 m, hauteur utile 2,50 m.
+  "19": { payloadKg: 11000, bedLengthM: 6.2, bedWidthM: 2.48, bedHeightM: 2.5, standard: true },
+  // Porteur 12 t : tare ~5,5 t, caisse ~5,50 × 2,48 m, hauteur utile 2,50 m.
+  "12": { payloadKg: 6500, bedLengthM: 5.5, bedWidthM: 2.48, bedHeightM: 2.5, standard: true },
+  // Petit porteur 7,5 t : tare ~4 t, caisse ~4,60 × 2,30 m, hauteur utile 2,30 m.
+  "7.5": { payloadKg: 3500, bedLengthM: 4.6, bedWidthM: 2.3, bedHeightM: 2.3, standard: true },
+  // Fourgon 3,5 t : tare ~2,3 t, caisse ~4,00 × 2,00 m, hauteur utile 1,90 m.
+  "3.5": { payloadKg: 1200, bedLengthM: 4.0, bedWidthM: 2.0, bedHeightM: 1.9, standard: true },
+};
+
+/** Véhicule léger : une voiture, pas un véhicule de transport de marchandises. */
+export const FREIGHT_PRESET_KEYS = ["44", "32", "26", "19", "12", "7.5", "3.5"];
+
+export function loadingSpec(key: string, profile: Preset["profile"]): LoadingSpec {
+  const spec = LOADING_SPECS[key];
+  if (spec) return spec;
+  // Profil inconnu : estimation prudente à partir du gabarit du véhicule.
+  return {
+    payloadKg: Math.round(profile.weight * 1000 * 0.6),
+    bedLengthM: Math.round(profile.length * 0.65 * 10) / 10,
+    bedWidthM: Math.round(profile.width * 0.97 * 100) / 100,
+    bedHeightM: Math.round(profile.height * 0.7 * 10) / 10,
+    standard: true,
+  };
+}
+
+export function specVolumeM3(spec: LoadingSpec): number {
+  return spec.bedLengthM * spec.bedWidthM * spec.bedHeightM;
+}
+
+export function itemVolumeM3(item: ChargementItem): number {
+  return (item.lengthCm / 100) * (item.widthCm / 100) * (item.heightCm / 100);
+}
+
+/** L'article tient-il dans le plateau (longueur et largeur interchangeables) ? */
+export function fitsInBed(item: ChargementItem, spec: LoadingSpec): boolean {
+  const l = item.lengthCm / 100;
+  const w = item.widthCm / 100;
+  const h = item.heightCm / 100;
+  if (h > spec.bedHeightM) return false;
+  return (
+    (l <= spec.bedLengthM && w <= spec.bedWidthM) ||
+    (w <= spec.bedLengthM && l <= spec.bedWidthM)
+  );
+}
+
+export function fmtKg(kg: number): string {
+  if (kg >= 1000) return fmtT(kg / 1000);
+  return Math.round(kg) + " kg";
+}
+
+export function fmtM3(m3: number): string {
+  return fmtNum(m3, m3 < 10 ? 1 : 0) + " m³";
+}
+
+function fmtDim(m: number): string {
+  return fmtNum(m, 2).replace(/0+$/, "").replace(/,$/, "");
+}
+
+export function fmtBed(spec: LoadingSpec): string {
+  return fmtDim(spec.bedLengthM) + " × " + fmtDim(spec.bedWidthM) + " × " + fmtDim(spec.bedHeightM) + " m";
+}
+
+export interface ChargementOption {
+  key: string;
+  name: string;
+  /** PTAC en tonnes (profil de l'appli). */
+  ptacT: number;
+  spec: LoadingSpec;
+  volumeM3: number;
+  trucks: number;
+  trucksByWeight: number;
+  trucksByVolume: number;
+  /** Remplissage moyen de la flotte recommandée, en %. */
+  fillWeightPct: number;
+  fillVolumePct: number;
+  /** Articles qui ne tiennent pas dans ce type de camion. */
+  blockedItems: string[];
+}
+
+export interface TruckLoadUnit {
+  name: string;
+  qty: number;
+  weightKg: number;
+  volumeM3: number;
+}
+
+export interface TruckLoad {
+  vehicleName: string;
+  units: TruckLoadUnit[];
+  weightKg: number;
+  volumeM3: number;
+  fillWeightPct: number;
+  fillVolumePct: number;
+}
+
+export interface ChargementResult {
+  totalWeightKg: number;
+  totalVolumeM3: number;
+  unitCount: number;
+  /** Articles qui ne tiennent dans aucun camion de la flotte. */
+  oversized: { name: string; reason: string }[];
+  options: ChargementOption[];
+  best: ChargementOption | null;
+  /** Détail du chargement, camion par camion, pour la recommandation. */
+  loads: TruckLoad[];
+  /** Camions ajoutés par le remplissage (encombrement) au-delà du calcul poids/volume. */
+  extraTrucks: number;
+}
+
+export function computeChargement(items: ChargementItem[], presets: Preset[]): ChargementResult {
+  const valid = items.filter(
+    (it) => it.qty >= 1 && it.weightKg > 0 && it.lengthCm > 0 && it.widthCm > 0 && it.heightCm > 0,
+  );
+  const totalWeightKg = valid.reduce((s, it) => s + it.weightKg * it.qty, 0);
+  const totalVolumeM3 = valid.reduce((s, it) => s + itemVolumeM3(it) * it.qty, 0);
+  const unitCount = valid.reduce((s, it) => s + it.qty, 0);
+
+  const empty: ChargementResult = {
+    totalWeightKg,
+    totalVolumeM3,
+    unitCount,
+    oversized: [],
+    options: [],
+    best: null,
+    loads: [],
+    extraTrucks: 0,
+  };
+  if (valid.length === 0) return empty;
+
+  const byKey = new Map(presets.map((p) => [p.key, p]));
+
+  // Articles qui ne tiennent dans aucun camion de la flotte.
+  const oversized: { name: string; reason: string }[] = [];
+  for (const it of valid) {
+    const fitsSomewhere = FREIGHT_PRESET_KEYS.some((key) => {
+      const preset = byKey.get(key);
+      if (!preset) return false;
+      const spec = loadingSpec(key, preset.profile);
+      return fitsInBed(it, spec) && it.weightKg <= spec.payloadKg;
+    });
+    if (!fitsSomewhere) {
+      const biggest = byKey.get("44");
+      const spec = biggest ? loadingSpec("44", biggest.profile) : null;
+      const tooHeavy = spec ? it.weightKg > spec.payloadKg : false;
+      const tooBig = spec ? !fitsInBed(it, spec) : false;
+      oversized.push({
+        name: it.name,
+        reason:
+          (tooHeavy ? "trop lourd (" + fmtKg(it.weightKg) + " pour un seul article)" : "") +
+          (tooHeavy && tooBig ? " et " : "") +
+          (tooBig ? "trop grand pour le plateau d'une semi-remorque" : "") ||
+          "ne tient dans aucun camion de la flotte",
+      });
+    }
+  }
+
+  const options: ChargementOption[] = [];
+  for (const key of FREIGHT_PRESET_KEYS) {
+    const preset = byKey.get(key);
+    if (!preset) continue;
+    const spec = loadingSpec(key, preset.profile);
+    const volumeM3 = specVolumeM3(spec);
+    const blockedItems = valid
+      .filter((it) => !fitsInBed(it, spec) || it.weightKg > spec.payloadKg)
+      .map((it) => it.name);
+    if (blockedItems.length > 0) continue;
+    const trucksByWeight = Math.max(1, Math.ceil(totalWeightKg / spec.payloadKg));
+    const trucksByVolume = Math.max(1, Math.ceil(totalVolumeM3 / volumeM3));
+    const trucks = Math.max(trucksByWeight, trucksByVolume);
+    options.push({
+      key,
+      name: preset.profile.name,
+      ptacT: preset.profile.weight,
+      spec,
+      volumeM3,
+      trucks,
+      trucksByWeight,
+      trucksByVolume,
+      fillWeightPct: Math.min(100, Math.round((totalWeightKg / (trucks * spec.payloadKg)) * 100)),
+      fillVolumePct: Math.min(100, Math.round((totalVolumeM3 / (trucks * volumeM3)) * 100)),
+      blockedItems,
+    });
+  }
+  // Moins de camions d'abord, puis le plus petit véhicule.
+  options.sort((a, b) => a.trucks - b.trucks || a.ptacT - b.ptacT);
+  const best = options[0] || null;
+
+  // Détail par camion pour la recommandation : remplissage simple,
+  // articles les plus gros d'abord. Un article non empilable réserve
+  // toute la hauteur utile au-dessus de lui dans le camion.
+  let loads: TruckLoad[] = [];
+  let extraTrucks = 0;
+  if (best) {
+    interface Unit {
+      name: string;
+      weightKg: number;
+      realVol: number;
+      effVol: number;
+    }
+    const units: Unit[] = [];
+    for (const it of valid) {
+      const realVol = itemVolumeM3(it);
+      const effVol = it.stackable
+        ? realVol
+        : (it.lengthCm / 100) * (it.widthCm / 100) * best.spec.bedHeightM;
+      for (let i = 0; i < it.qty; i++) {
+        units.push({ name: it.name, weightKg: it.weightKg, realVol, effVol });
+      }
+    }
+    units.sort((a, b) => b.effVol - a.effVol || b.weightKg - a.weightKg);
+    interface Bin {
+      units: Unit[];
+      weightKg: number;
+      effVol: number;
+      realVol: number;
+    }
+    const bins: Bin[] = [];
+    for (let i = 0; i < best.trucks; i++) {
+      bins.push({ units: [], weightKg: 0, effVol: 0, realVol: 0 });
+    }
+    for (const u of units) {
+      let bin = bins.find(
+        (b) =>
+          b.weightKg + u.weightKg <= best.spec.payloadKg &&
+          b.effVol + u.effVol <= best.volumeM3,
+      );
+      if (!bin) {
+        bin = { units: [], weightKg: 0, effVol: 0, realVol: 0 };
+        bins.push(bin);
+      }
+      bin.units.push(u);
+      bin.weightKg += u.weightKg;
+      bin.effVol += u.effVol;
+      bin.realVol += u.realVol;
+    }
+    extraTrucks = Math.max(0, bins.length - best.trucks);
+    loads = bins
+      .filter((b) => b.units.length > 0)
+      .map((b) => {
+        const grouped = new Map<string, TruckLoadUnit>();
+        for (const u of b.units) {
+          const g = grouped.get(u.name);
+          if (g) {
+            g.qty += 1;
+            g.weightKg += u.weightKg;
+            g.volumeM3 += u.realVol;
+          } else {
+            grouped.set(u.name, { name: u.name, qty: 1, weightKg: u.weightKg, volumeM3: u.realVol });
+          }
+        }
+        return {
+          vehicleName: best.name,
+          units: [...grouped.values()],
+          weightKg: b.weightKg,
+          volumeM3: b.realVol,
+          fillWeightPct: Math.min(100, Math.round((b.weightKg / best.spec.payloadKg) * 100)),
+          fillVolumePct: Math.min(100, Math.round((b.realVol / best.volumeM3) * 100)),
+        };
+      });
+  }
+
+  return { totalWeightKg, totalVolumeM3, unitCount, oversized, options, best, loads, extraTrucks };
+}

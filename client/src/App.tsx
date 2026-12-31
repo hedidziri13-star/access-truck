@@ -11,6 +11,7 @@ import {
   LayoutDashboard,
   LogOut,
   Mail,
+  Package,
   Plus,
   Route as RouteIcon,
   Save,
@@ -28,6 +29,13 @@ import { api, type ApiResponse } from "./api";
 
 const FIELDS = actionFields<typeof Actions>();
 import { Logo, PlaceInput, ProfileEditor, ResultView } from "./components";
+import {
+  computeChargement,
+  fmtBed,
+  fmtKg,
+  fmtM3,
+  type ChargementItem,
+} from "./chargement";
 import {
   adrClassInfo,
   adrLabel,
@@ -69,6 +77,7 @@ type Screen =
   | "itineraire"
   | "tournee"
   | "camions"
+  | "chargement"
   | "admin"
   | "legal"
   | "contact"
@@ -204,6 +213,7 @@ export function App() {
                   ["itineraire", "Itinéraire", RouteIcon],
                   ["tournee", "Tournée", Users],
                   ["camions", "Mes camions", TruckIcon],
+                  ["chargement", "Matériel à transporter", Package],
                 ] as const
               ).map(([key, label, Icon]) => (
                 <button
@@ -259,6 +269,8 @@ export function App() {
           <TourneeScreen token={token} presets={presets} trucks={trucks} saved={saved} />
         ) : screen === "camions" ? (
           <CamionsScreen token={token} presets={presets} trucks={trucks} />
+        ) : screen === "chargement" ? (
+          <ChargementScreen presets={presets} />
         ) : (
           <HomeScreen
             user={user}
@@ -577,6 +589,12 @@ function HomeScreen({
       text: "Tes véhicules sauvegardés sur ton compte : gabarit, tonnage, ADR, produit transporté.",
       Icon: TruckIcon,
     },
+    {
+      screen: "chargement" as Screen,
+      title: "Matériel à transporter",
+      text: "Une liste de matériel, poids et dimensions : combien de camions il faut, et de quel type.",
+      Icon: Package,
+    },
   ];
   return (
     <div>
@@ -587,7 +605,7 @@ function HomeScreen({
         Que veux-tu vérifier aujourd'hui ? Les limitations sont cherchées sur tout le trajet,
         partout en France.
       </p>
-      <div className="mt-5 grid gap-4 sm:grid-cols-3">
+      <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {entries.map(({ screen, title, text, Icon }) => (
           <button
             key={screen}
@@ -1538,6 +1556,364 @@ function CamionsScreen({
   );
 }
 
+// ---------- chargement ----------
+
+function ChargementScreen({ presets }: { presets: Preset[] }) {
+  const [items, setItems] = useState<ChargementItem[]>([]);
+  const [name, setName] = useState("");
+  const [weightKg, setWeightKg] = useState("");
+  const [lengthCm, setLengthCm] = useState("");
+  const [widthCm, setWidthCm] = useState("");
+  const [heightCm, setHeightCm] = useState("");
+  const [qty, setQty] = useState("1");
+  const [stackable, setStackable] = useState(true);
+  const [formError, setFormError] = useState("");
+  const idRef = useRef(0);
+
+  const result = useMemo(() => computeChargement(items, presets), [items, presets]);
+  const preset32 = result.options.find((o) => o.key === "32");
+
+  const parseNum = (raw: string): number => Number(raw.replace(",", ".").trim());
+
+  const addItem = () => {
+    const w = parseNum(weightKg);
+    const l = parseNum(lengthCm);
+    const wi = parseNum(widthCm);
+    const h = parseNum(heightCm);
+    const q = Math.floor(parseNum(qty));
+    if (!w || w <= 0 || !l || l <= 0 || !wi || wi <= 0 || !h || h <= 0 || !q || q < 1) {
+      setFormError("Vérifie les chiffres : poids et dimensions supérieurs à 0, quantité 1 ou plus.");
+      return;
+    }
+    idRef.current += 1;
+    setItems((prev) => [
+      ...prev,
+      {
+        id: "art-" + idRef.current,
+        name: name.trim() || "Article " + (prev.length + 1),
+        weightKg: w,
+        lengthCm: l,
+        widthCm: wi,
+        heightCm: h,
+        qty: q,
+        stackable,
+      },
+    ]);
+    setName("");
+    setWeightKg("");
+    setLengthCm("");
+    setWidthCm("");
+    setHeightCm("");
+    setQty("1");
+    setStackable(true);
+    setFormError("");
+  };
+
+  const loadExample = () => {
+    idRef.current += 2;
+    setItems([
+      { id: "ex-1", name: "Palette", weightKg: 800, lengthCm: 120, widthCm: 80, heightCm: 100, qty: 8, stackable: true },
+      { id: "ex-2", name: "Machine", weightKg: 3500, lengthCm: 300, widthCm: 180, heightCm: 200, qty: 1, stackable: false },
+    ]);
+    setFormError("");
+  };
+
+  return (
+    <div>
+      <h1 className="font-display text-4xl font-bold uppercase tracking-wide">Matériel à transporter</h1>
+      <p className="mt-1 text-[var(--dim)]">
+        Saisis ton matériel avec le poids et les dimensions : l'appli estime combien de camions
+        il faut et de quel type.
+      </p>
+
+      <section aria-label="Ajouter du matériel" className="mt-5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <label className="block text-sm font-semibold">
+            Nom de l'article
+            <input
+              className={inputCls + " mt-1"}
+              value={name}
+              placeholder="Palette, machine…"
+              onChange={(e) => setName(e.target.value)}
+            />
+          </label>
+          <label className="block text-sm font-semibold">
+            Poids d'un article (kg)
+            <input
+              className={inputCls + " mt-1"}
+              value={weightKg}
+              inputMode="decimal"
+              placeholder="800"
+              onChange={(e) => setWeightKg(e.target.value)}
+            />
+          </label>
+          <label className="block text-sm font-semibold">
+            Longueur (cm)
+            <input
+              className={inputCls + " mt-1"}
+              value={lengthCm}
+              inputMode="decimal"
+              placeholder="120"
+              onChange={(e) => setLengthCm(e.target.value)}
+            />
+          </label>
+          <label className="block text-sm font-semibold">
+            Largeur (cm)
+            <input
+              className={inputCls + " mt-1"}
+              value={widthCm}
+              inputMode="decimal"
+              placeholder="80"
+              onChange={(e) => setWidthCm(e.target.value)}
+            />
+          </label>
+          <label className="block text-sm font-semibold">
+            Hauteur (cm)
+            <input
+              className={inputCls + " mt-1"}
+              value={heightCm}
+              inputMode="decimal"
+              placeholder="100"
+              onChange={(e) => setHeightCm(e.target.value)}
+            />
+          </label>
+          <label className="block text-sm font-semibold">
+            Quantité
+            <input
+              className={inputCls + " mt-1"}
+              value={qty}
+              inputMode="numeric"
+              onChange={(e) => setQty(e.target.value)}
+            />
+          </label>
+        </div>
+        <label className="mt-3 flex items-center gap-2 text-sm font-semibold">
+          <input
+            type="checkbox"
+            className="h-5 w-5 accent-[var(--accent)]"
+            checked={stackable}
+            onChange={(e) => setStackable(e.target.checked)}
+          />
+          Empilable (on peut gerber dessus)
+        </label>
+        {formError && <p className="mt-2 text-sm font-semibold text-[var(--danger)]">{formError}</p>}
+        <div className="mt-4 flex flex-wrap gap-2">
+          <button type="button" onClick={addItem} className={primaryBtn}>
+            <Plus size={18} aria-hidden /> Ajouter l'article
+          </button>
+          <button type="button" onClick={loadExample} className={navyBtn}>
+            Charger un exemple
+          </button>
+          {items.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setItems([])}
+              className="flex items-center gap-1.5 rounded-xl border border-[var(--border)] px-4 py-2.5 font-semibold"
+            >
+              <Trash2 size={16} aria-hidden /> Tout effacer
+            </button>
+          )}
+        </div>
+      </section>
+
+      {items.length > 0 && (
+        <section aria-label="Matériel saisi" className="mt-5">
+          <h2 className="font-display text-2xl font-semibold uppercase tracking-wide">
+            Matériel ({result.unitCount} article{result.unitCount > 1 ? "s" : ""})
+          </h2>
+          <ul className="mt-3 space-y-2">
+            {items.map((it) => (
+              <li
+                key={it.id}
+                className="flex items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3.5"
+              >
+                <div>
+                  <p className="font-semibold">
+                    {it.qty > 1 ? it.qty + " × " : ""}{it.name}
+                    <span className="ml-2 rounded-full bg-[var(--surface-alt)] px-2 py-0.5 text-xs font-semibold text-[var(--dim)]">
+                      {it.stackable ? "empilable" : "non empilable"}
+                    </span>
+                  </p>
+                  <p className="text-sm text-[var(--dim)]">
+                    {fmtKg(it.weightKg)} par article · {it.lengthCm} × {it.widthCm} × {it.heightCm} cm ·{" "}
+                    {fmtM3((it.lengthCm / 100) * (it.widthCm / 100) * (it.heightCm / 100))} par article
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  aria-label={"Retirer " + it.name}
+                  onClick={() => setItems((prev) => prev.filter((p) => p.id !== it.id))}
+                  className="flex shrink-0 items-center rounded-lg bg-[var(--danger-bg)] px-2.5 py-2 text-[var(--danger)]"
+                >
+                  <Trash2 size={16} aria-hidden />
+                </button>
+              </li>
+            ))}
+          </ul>
+          <div className="mt-3 grid grid-cols-2 gap-3">
+            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+              <p className="text-sm text-[var(--dim)]">Poids total</p>
+              <p className="font-display text-3xl font-bold">{fmtKg(result.totalWeightKg)}</p>
+            </div>
+            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+              <p className="text-sm text-[var(--dim)]">Volume total</p>
+              <p className="font-display text-3xl font-bold">{fmtM3(result.totalVolumeM3)}</p>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {items.length > 0 && result.oversized.length > 0 && (
+        <section aria-label="Articles impossibles à transporter" className="mt-5 rounded-2xl border border-[var(--danger)] bg-[var(--danger-bg)] p-4">
+          <h2 className="font-display text-2xl font-semibold uppercase tracking-wide text-[var(--danger)]">
+            Ne tient dans aucun camion
+          </h2>
+          <ul className="mt-2 space-y-1">
+            {result.oversized.map((o) => (
+              <li key={o.name} className="font-semibold">
+                {o.name} — {o.reason}.
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 text-sm">
+            Même une semi-remorque 44 t ne peut pas le prendre : il faudra un transport
+            exceptionnel ou démonter l'article.
+          </p>
+        </section>
+      )}
+
+      {items.length > 0 && result.best && (
+        <section aria-label="Recommandation" className="mt-5 rounded-3xl bg-[var(--navy)] p-5 text-white shadow-md">
+          <h2 className="font-display text-2xl font-semibold uppercase tracking-wide">
+            Il faut : {result.best.trucks} × {result.best.name}
+          </h2>
+          <p className="mt-1 text-white/80">
+            {result.best.trucks > 1 ? "La flotte la plus petite possible" : "Un seul camion suffit"} —{" "}
+            {result.best.fillWeightPct} % de la charge utile et {result.best.fillVolumePct} % du volume
+            utilisés{result.best.trucks > 1 ? " en moyenne par camion" : ""}.
+          </p>
+          {result.extraTrucks > 0 && (
+            <p className="mt-2 text-sm font-semibold text-white">
+              Attention : le remplissage article par article demande {result.extraTrucks} camion
+              {result.extraTrucks > 1 ? "s" : ""} de plus que le calcul poids / volume, à cause de
+              l'encombrement des articles (voir le détail ci-dessous).
+            </p>
+          )}
+          {preset32 && result.best.key !== "32" && (
+            <p className="mt-2 text-sm text-white/80">
+              Avec ton Camion 32 t : {preset32.trucks} camion{preset32.trucks > 1 ? "s" : ""} (
+              {preset32.fillWeightPct} % du poids, {preset32.fillVolumePct} % du volume).
+            </p>
+          )}
+        </section>
+      )}
+
+      {items.length > 0 && result.options.length > 0 && (
+        <section aria-label="Par type de camion" className="mt-5">
+          <h2 className="font-display text-2xl font-semibold uppercase tracking-wide">
+            Par type de camion
+          </h2>
+          <div className="mt-3 overflow-x-auto rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
+            <table className="w-full min-w-[640px] text-left text-sm">
+              <thead>
+                <tr className="border-b border-[var(--border)] text-[var(--dim)]">
+                  <th className="px-3 py-2.5">Véhicule</th>
+                  <th className="px-3 py-2.5">Charge utile</th>
+                  <th className="px-3 py-2.5">Plateau (L × l × h)</th>
+                  <th className="px-3 py-2.5">Camions</th>
+                  <th className="px-3 py-2.5">Remplissage</th>
+                </tr>
+              </thead>
+              <tbody>
+                {result.options.map((o) => (
+                  <tr
+                    key={o.key}
+                    className={
+                      "border-b border-[var(--border)] last:border-0 " +
+                      (result.best && o.key === result.best.key ? "bg-[var(--ok-bg)] font-semibold" : "")
+                    }
+                  >
+                    <td className="px-3 py-2.5">
+                      {o.name}
+                      {result.best && o.key === result.best.key && (
+                        <span className="ml-2 rounded-full bg-[var(--accent)] px-2 py-0.5 text-xs font-bold uppercase text-white">
+                          Recommandé
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-3 py-2.5">{fmtKg(o.spec.payloadKg)}</td>
+                    <td className="px-3 py-2.5">{fmtBed(o.spec)}</td>
+                    <td className="px-3 py-2.5 font-display text-xl font-bold">
+                      {o.trucks}
+                      <span className="ml-1 text-xs font-normal text-[var(--dim)]">
+                        ({o.trucksByWeight} par le poids, {o.trucksByVolume} par le volume)
+                      </span>
+                    </td>
+                    <td className="px-3 py-2.5">
+                      {o.fillWeightPct} % poids · {o.fillVolumePct} % volume
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="mt-2 text-sm text-[var(--dim)]">
+            Charges utiles et plateaux : valeurs standard françaises.
+          </p>
+        </section>
+      )}
+
+      {items.length > 0 && result.loads.length > 0 && result.best && (
+        <section aria-label="Détail par camion" className="mt-5">
+          <h2 className="font-display text-2xl font-semibold uppercase tracking-wide">
+            Détail, camion par camion
+          </h2>
+          <div className="mt-3 space-y-3">
+            {result.loads.map((load, i) => (
+              <div
+                key={i}
+                className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4"
+              >
+                <p className="font-semibold">
+                  Camion {i + 1} — {load.vehicleName} · {fmtKg(load.weightKg)} (
+                  {load.fillWeightPct} %) · {fmtM3(load.volumeM3)} ({load.fillVolumePct} %)
+                </p>
+                <div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--surface-alt)]" aria-hidden>
+                  <div
+                    className="h-full rounded-full bg-[var(--accent)]"
+                    style={{ width: Math.max(load.fillWeightPct, load.fillVolumePct) + "%" }}
+                  />
+                </div>
+                <ul className="mt-2 space-y-1 text-sm">
+                  {load.units.map((u) => (
+                    <li key={u.name}>
+                      {u.qty > 1 ? u.qty + " × " : ""}{u.name} — {fmtKg(u.weightKg)} · {fmtM3(u.volumeM3)}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <section aria-label="Comment c'est calculé" className="mt-5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 text-sm leading-relaxed">
+        <h2 className="font-display text-2xl font-semibold uppercase tracking-wide">
+          Comment c'est calculé (estimation)
+        </h2>
+        <ul className="mt-2 list-disc space-y-1 pl-5">
+          <li>Un article doit tenir dans le plateau du camion : sa hauteur ne dépasse pas la hauteur utile, et sa longueur et sa largeur tiennent dans le plateau (on peut tourner l'article : longueur et largeur sont interchangeables).</li>
+          <li>Nombre de camions = le plus contraignant entre le poids (poids total divisé par la charge utile, arrondi au-dessus) et le volume (volume total divisé par le volume utile du plateau, arrondi au-dessus).</li>
+          <li>La recommandation est la flotte avec le moins de camions possible ; à nombre égal, le plus petit véhicule.</li>
+          <li>Le détail par camion remplit les plus gros articles d'abord. Un article non empilable réserve toute la hauteur utile au-dessus de lui : le remplissage peut alors demander un camion de plus que le calcul poids / volume, et c'est indiqué.</li>
+          <li>Charges utiles et plateaux : valeurs standard françaises (semi-remorque 44 t : 29 t utiles, plateau 13,6 × 2,48 × 2,7 m ; camion 32 t : 19 t utiles, plateau 7,6 × 2,48 × 2,6 m). Le poids et les dimensions exacts de ton véhicule peuvent différer : vérifie avant de charger.</li>
+          <li>Estimation seulement : l'arrimage, le centrage des charges et la signalisation sur place font foi.</li>
+        </ul>
+      </section>
+    </div>
+  );
+}
+
 // ---------- tableau de bord propriétaire ----------
 
 function AdminScreen({ token }: { token: string }) {
@@ -1940,6 +2316,10 @@ function HelpScreen() {
     [
       "Mes camions",
       "Sauvegarde tes véhicules (gabarit, tonnage, essieux, ADR, produit) sur ton compte pour les réutiliser en un geste dans Itinéraire et Tournée.",
+    ],
+    [
+      "Matériel à transporter",
+      "Saisis une liste de matériel avec le poids et les dimensions de chaque article : l'appli estime combien de camions il faut et de quel type (semi-remorque 44 t, camion 32 t ou porteur plus petit), avec le détail article par article, camion par camion. Un article doit tenir dans le plateau du camion (longueur et largeur interchangeables). Le nombre de camions est le plus contraignant entre le poids (poids total divisé par la charge utile, arrondi au-dessus) et le volume (volume total divisé par le volume utile du plateau, arrondi au-dessus). Les charges utiles et les dimensions de plateau sont des valeurs standard françaises, affichées dans le tableau. C'est une estimation : la signalisation et le bon sens sur place font foi.",
     ],
     [
       "Feuille de route",
