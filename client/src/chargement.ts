@@ -1,27 +1,28 @@
 // Chargement : à partir d'une liste de matériel (poids et dimensions),
 // estime combien de camions il faut et de quel type.
 //
-// Chaque article est rectangulaire (longueur, largeur, hauteur) ou un tube
-// (longueur et diamètre) : un tube est compté comme un rectangle de
-// longueur × diamètre × diamètre, c'est-à-dire son encombrement.
+// Chaque article a un poids, une longueur, une largeur, une hauteur et
+// une quantité, plus un diamètre optionnel : si le diamètre est renseigné,
+// l'article est un tube, compté comme un rectangle de longueur × diamètre
+// × diamètre, c'est-à-dire son encombrement. Sinon, ce sont les dimensions
+// longueur × largeur × hauteur qui comptent — ce qui couvre aussi les
+// poutres, qui passent avec leurs dimensions normales.
 //
 // Estimation seulement : le nombre de camions est le plus contraignant
 // entre le poids et le volume ; le détail par camion est un remplissage
 // simple (articles les plus gros d'abord), pas un plan de chargement au
 // centimètre près. Un article non empilable réserve la hauteur utile
-// au-dessus de lui dans le détail par camion. Les charges utiles et les
-// dimensions de plateau sont des valeurs standard françaises, affichées
-// dans l'interface. La signalisation et le bon sens sur place font foi.
+// au-dessus de lui dans le détail par camion. Le détail indique aussi le
+// mètre plancher occupé (longueur de plateau au sol) : ça dit si ça tient
+// au sol. Les charges utiles et les dimensions de plateau sont des valeurs
+// standard françaises, affichées dans l'interface. La signalisation et le
+// bon sens sur place font foi.
 
 import { fmtNum, fmtT, type Preset } from "./lib";
-
-export type ChargementShape = "rect" | "tube";
 
 export interface ChargementItem {
   id: string;
   name: string;
-  /** Forme de l'article : rectangulaire ou tube. */
-  shape: ChargementShape;
   /** Poids d'un article, en kg. */
   weightKg: number;
   /** Dimensions d'un article, en cm. Pour un tube, seule la longueur
@@ -29,10 +30,16 @@ export interface ChargementItem {
   lengthCm: number;
   widthCm: number;
   heightCm: number;
-  /** Diamètre d'un tube, en cm (0 pour un article rectangulaire). */
+  /** Diamètre en cm (0 = pas de diamètre). S'il est renseigné, l'article
+   *  est un tube ; sinon, c'est un article rectangulaire (palette, poutre…). */
   diameterCm: number;
   qty: number;
   stackable: boolean;
+}
+
+/** Un article est un tube quand son diamètre est renseigné. */
+export function isTube(item: ChargementItem): boolean {
+  return item.diameterCm > 0;
 }
 
 export interface LoadingSpec {
@@ -91,7 +98,7 @@ export function specVolumeM3(spec: LoadingSpec): number {
 /** Dimensions utiles d'un article, en mètres : pour un tube, le diamètre
  *  sert de largeur et de hauteur (encombrement longueur × diamètre × diamètre). */
 export function itemDims(item: ChargementItem): { lengthM: number; widthM: number; heightM: number } {
-  if (item.shape === "tube") {
+  if (isTube(item)) {
     const d = item.diameterCm / 100;
     return { lengthM: item.lengthCm / 100, widthM: d, heightM: d };
   }
@@ -101,6 +108,31 @@ export function itemDims(item: ChargementItem): { lengthM: number; widthM: numbe
 export function itemVolumeM3(item: ChargementItem): number {
   const d = itemDims(item);
   return d.lengthM * d.widthM * d.heightM;
+}
+
+/** Surface au sol d'un article, en m² (pour un tube : longueur × diamètre). */
+export function itemFootprintM2(item: ChargementItem): number {
+  const d = itemDims(item);
+  return d.lengthM * d.widthM;
+}
+
+/** Nombre de couches qui tiennent en hauteur dans le plateau (1 si non empilable). */
+export function stackLayers(item: ChargementItem, spec: LoadingSpec): number {
+  if (!item.stackable) return 1;
+  const d = itemDims(item);
+  return Math.max(1, Math.floor(spec.bedHeightM / d.heightM));
+}
+
+/** Longueur de plancher occupée, en mètres : surface au sol totale divisée
+ *  par la largeur du plateau (1 mètre plancher = 1 m de plateau sur toute
+ *  sa largeur). Les articles empilables comptent pour leur surface divisée
+ *  par le nombre de couches qui tiennent en hauteur. */
+export function floorLengthM(areaM2: number, spec: LoadingSpec): number {
+  return areaM2 / spec.bedWidthM;
+}
+
+export function fmtFloorM(m: number): string {
+  return fmtNum(m, 1) + " m";
 }
 
 /** L'article tient-il dans le plateau (longueur et largeur interchangeables) ? */
@@ -132,7 +164,7 @@ export function fmtBed(spec: LoadingSpec): string {
 
 /** Dimensions d'un article telles qu'elles s'affichent dans la liste. */
 export function fmtItemDims(item: ChargementItem): string {
-  if (item.shape === "tube") {
+  if (isTube(item)) {
     return "Tube — " + item.lengthCm + " × Ø " + item.diameterCm + " cm";
   }
   return item.lengthCm + " × " + item.widthCm + " × " + item.heightCm + " cm";
@@ -169,6 +201,10 @@ export interface TruckLoad {
   volumeM3: number;
   fillWeightPct: number;
   fillVolumePct: number;
+  /** Longueur de plancher occupée au sol, en mètres. */
+  floorLengthM: number;
+  /** Longueur du plateau, en mètres. */
+  bedLengthM: number;
 }
 
 export interface ChargementResult {
@@ -188,7 +224,7 @@ export interface ChargementResult {
 export function computeChargement(items: ChargementItem[], presets: Preset[]): ChargementResult {
   const valid = items.filter((it) => {
     if (it.qty < 1 || it.weightKg <= 0 || it.lengthCm <= 0) return false;
-    if (it.shape === "tube") return it.diameterCm > 0;
+    if (isTube(it)) return it.diameterCm > 0;
     return it.widthCm > 0 && it.heightCm > 0;
   });
   const totalWeightKg = valid.reduce((s, it) => s + it.weightKg * it.qty, 0);
@@ -276,6 +312,8 @@ export function computeChargement(items: ChargementItem[], presets: Preset[]): C
       weightKg: number;
       realVol: number;
       effVol: number;
+      /** Surface au sol effective : footprint divisé par les couches empilables. */
+      floorM2: number;
     }
     const units: Unit[] = [];
     for (const it of valid) {
@@ -284,8 +322,9 @@ export function computeChargement(items: ChargementItem[], presets: Preset[]): C
       const effVol = it.stackable
         ? realVol
         : dims.lengthM * dims.widthM * best.spec.bedHeightM;
+      const floorM2 = itemFootprintM2(it) / stackLayers(it, best.spec);
       for (let i = 0; i < it.qty; i++) {
-        units.push({ name: it.name, weightKg: it.weightKg, realVol, effVol });
+        units.push({ name: it.name, weightKg: it.weightKg, realVol, effVol, floorM2 });
       }
     }
     units.sort((a, b) => b.effVol - a.effVol || b.weightKg - a.weightKg);
@@ -294,25 +333,29 @@ export function computeChargement(items: ChargementItem[], presets: Preset[]): C
       weightKg: number;
       effVol: number;
       realVol: number;
+      floorM2: number;
     }
     const bins: Bin[] = [];
     for (let i = 0; i < best.trucks; i++) {
-      bins.push({ units: [], weightKg: 0, effVol: 0, realVol: 0 });
+      bins.push({ units: [], weightKg: 0, effVol: 0, realVol: 0, floorM2: 0 });
     }
+    const bedAreaM2 = best.spec.bedLengthM * best.spec.bedWidthM;
     for (const u of units) {
       let bin = bins.find(
         (b) =>
           b.weightKg + u.weightKg <= best.spec.payloadKg &&
-          b.effVol + u.effVol <= best.volumeM3,
+          b.effVol + u.effVol <= best.volumeM3 &&
+          b.floorM2 + u.floorM2 <= bedAreaM2,
       );
       if (!bin) {
-        bin = { units: [], weightKg: 0, effVol: 0, realVol: 0 };
+        bin = { units: [], weightKg: 0, effVol: 0, realVol: 0, floorM2: 0 };
         bins.push(bin);
       }
       bin.units.push(u);
       bin.weightKg += u.weightKg;
       bin.effVol += u.effVol;
       bin.realVol += u.realVol;
+      bin.floorM2 += u.floorM2;
     }
     extraTrucks = Math.max(0, bins.length - best.trucks);
     loads = bins
@@ -336,6 +379,8 @@ export function computeChargement(items: ChargementItem[], presets: Preset[]): C
           volumeM3: b.realVol,
           fillWeightPct: Math.min(100, Math.round((b.weightKg / best.spec.payloadKg) * 100)),
           fillVolumePct: Math.min(100, Math.round((b.realVol / best.volumeM3) * 100)),
+          floorLengthM: floorLengthM(b.floorM2, best.spec),
+          bedLengthM: best.spec.bedLengthM,
         };
       });
   }

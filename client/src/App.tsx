@@ -32,12 +32,12 @@ import { Logo, PlaceInput, ProfileEditor, ResultView } from "./components";
 import {
   computeChargement,
   fmtBed,
+  fmtFloorM,
   fmtItemDims,
   fmtKg,
   fmtM3,
   itemVolumeM3,
   type ChargementItem,
-  type ChargementShape,
 } from "./chargement";
 import {
   adrClassInfo,
@@ -1670,7 +1670,6 @@ function CamionsScreen({
 function ChargementScreen({ presets, onFaireItineraire }: { presets: Preset[]; onFaireItineraire: (fleet: FleetTruck[]) => void }) {
   const [items, setItems] = useState<ChargementItem[]>([]);
   const [name, setName] = useState("");
-  const [shape, setShape] = useState<ChargementShape>("rect");
   const [weightKg, setWeightKg] = useState("");
   const [lengthCm, setLengthCm] = useState("");
   const [widthCm, setWidthCm] = useState("");
@@ -1703,13 +1702,13 @@ function ChargementScreen({ presets, onFaireItineraire }: { presets: Preset[]; o
     const h = parseNum(heightCm);
     const d = parseNum(diameterCm);
     const q = Math.floor(parseNum(qty));
-    const dimsOk =
-      shape === "tube"
-        ? l > 0 && d > 0
-        : l > 0 && wi > 0 && h > 0;
+    // Diamètre renseigné = tube (longueur et diamètre) ; sinon, article
+    // rectangulaire (longueur, largeur, hauteur) — poutre comprise.
+    const isTube = d > 0;
+    const dimsOk = isTube ? l > 0 && d > 0 : l > 0 && wi > 0 && h > 0;
     if (!w || w <= 0 || !dimsOk || !q || q < 1) {
       setFormError(
-        shape === "tube"
+        isTube
           ? "Vérifie les chiffres : poids, longueur et diamètre supérieurs à 0, quantité 1 ou plus."
           : "Vérifie les chiffres : poids et dimensions supérieurs à 0, quantité 1 ou plus.",
       );
@@ -1721,12 +1720,11 @@ function ChargementScreen({ presets, onFaireItineraire }: { presets: Preset[]; o
       {
         id: "art-" + idRef.current,
         name: name.trim() || "Article " + (prev.length + 1),
-        shape,
         weightKg: w,
         lengthCm: l,
-        widthCm: shape === "tube" ? d : wi,
-        heightCm: shape === "tube" ? d : h,
-        diameterCm: shape === "tube" ? d : 0,
+        widthCm: isTube ? d : wi,
+        heightCm: isTube ? d : h,
+        diameterCm: isTube ? d : 0,
         qty: q,
         stackable,
       },
@@ -1746,46 +1744,18 @@ function ChargementScreen({ presets, onFaireItineraire }: { presets: Preset[]; o
     <div>
       <h1 className="font-display text-4xl font-bold uppercase tracking-wide">Matériel à transporter</h1>
       <p className="mt-1 text-[var(--dim)]">
-        Saisis ton matériel avec le poids et les dimensions — article rectangulaire ou tube
-        (longueur et diamètre) : l'appli estime combien de camions il faut et de quel type.
+        Saisis ton matériel avec le poids et les dimensions : l'appli estime combien de camions il
+        faut et de quel type.
       </p>
 
       <section aria-label="Ajouter du matériel" className="mt-5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Forme de l'article">
-          <button
-            type="button"
-            onClick={() => setShape("rect")}
-            aria-pressed={shape === "rect"}
-            className={
-              "rounded-xl px-4 py-2.5 font-semibold " +
-              (shape === "rect"
-                ? "bg-[var(--navy)] text-white"
-                : "border border-[var(--border)] bg-[var(--surface-alt)]")
-            }
-          >
-            Rectangulaire
-          </button>
-          <button
-            type="button"
-            onClick={() => setShape("tube")}
-            aria-pressed={shape === "tube"}
-            className={
-              "rounded-xl px-4 py-2.5 font-semibold " +
-              (shape === "tube"
-                ? "bg-[var(--navy)] text-white"
-                : "border border-[var(--border)] bg-[var(--surface-alt)]")
-            }
-          >
-            Tube
-          </button>
-        </div>
-        <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <label className="block text-sm font-semibold">
-            Nom de l'article
+            Nom de la marchandise
             <input
               className={inputCls + " mt-1"}
               value={name}
-              placeholder={shape === "tube" ? "Tube acier…" : "Palette, machine…"}
+              placeholder="Palette, tube acier, poutre…"
               onChange={(e) => setName(e.target.value)}
             />
           </label>
@@ -1809,41 +1779,26 @@ function ChargementScreen({ presets, onFaireItineraire }: { presets: Preset[]; o
               onChange={(e) => setLengthCm(e.target.value)}
             />
           </label>
-          {shape === "tube" ? (
-            <label className="block text-sm font-semibold">
-              Diamètre (cm)
-              <input
-                className={inputCls + " mt-1"}
-                value={diameterCm}
-                inputMode="decimal"
-                placeholder="40"
-                onChange={(e) => setDiameterCm(e.target.value)}
-              />
-            </label>
-          ) : (
-            <>
-              <label className="block text-sm font-semibold">
-                Largeur (cm)
-                <input
-                  className={inputCls + " mt-1"}
-                  value={widthCm}
-                  inputMode="decimal"
-                  placeholder="80"
-                  onChange={(e) => setWidthCm(e.target.value)}
-                />
-              </label>
-              <label className="block text-sm font-semibold">
-                Hauteur (cm)
-                <input
-                  className={inputCls + " mt-1"}
-                  value={heightCm}
-                  inputMode="decimal"
-                  placeholder="100"
-                  onChange={(e) => setHeightCm(e.target.value)}
-                />
-              </label>
-            </>
-          )}
+          <label className="block text-sm font-semibold">
+            Largeur (cm)
+            <input
+              className={inputCls + " mt-1"}
+              value={widthCm}
+              inputMode="decimal"
+              placeholder="80"
+              onChange={(e) => setWidthCm(e.target.value)}
+            />
+          </label>
+          <label className="block text-sm font-semibold">
+            Hauteur (cm)
+            <input
+              className={inputCls + " mt-1"}
+              value={heightCm}
+              inputMode="decimal"
+              placeholder="100"
+              onChange={(e) => setHeightCm(e.target.value)}
+            />
+          </label>
           <label className="block text-sm font-semibold">
             Quantité
             <input
@@ -1854,6 +1809,21 @@ function ChargementScreen({ presets, onFaireItineraire }: { presets: Preset[]; o
             />
           </label>
         </div>
+        <label className="mt-3 block max-w-xs text-sm font-semibold">
+          Diamètre (cm) — optionnel
+          <input
+            className={inputCls + " mt-1"}
+            value={diameterCm}
+            inputMode="decimal"
+            placeholder="40"
+            onChange={(e) => setDiameterCm(e.target.value)}
+          />
+        </label>
+        <p className="mt-1 text-sm text-[var(--dim)]">
+          Si tu renseignes un diamètre, l'article est compté comme un tube (longueur × diamètre).
+          Sinon, ce sont les dimensions longueur × largeur × hauteur qui comptent (palette, poutre,
+          machine…).
+        </p>
         <label className="mt-3 flex items-center gap-2 text-sm font-semibold">
           <input
             type="checkbox"
@@ -1956,6 +1926,13 @@ function ChargementScreen({ presets, onFaireItineraire }: { presets: Preset[]; o
             {result.best.fillWeightPct} % de la charge utile et {result.best.fillVolumePct} % du volume
             utilisés{result.best.trucks > 1 ? " en moyenne par camion" : ""}.
           </p>
+          {result.loads.length > 0 && (
+            <p className="mt-1 text-white/80">
+              Plancher occupé : jusqu'à{" "}
+              {fmtFloorM(Math.max(...result.loads.map((l) => l.floorLengthM)))} par camion, pour
+              un plateau de {fmtFloorM(result.best.spec.bedLengthM)}.
+            </p>
+          )}
           {result.extraTrucks > 0 && (
             <p className="mt-2 text-sm font-semibold text-white">
               Attention : le remplissage article par article demande {result.extraTrucks} camion
@@ -2063,6 +2040,10 @@ function ChargementScreen({ presets, onFaireItineraire }: { presets: Preset[]; o
                     style={{ width: Math.max(load.fillWeightPct, load.fillVolumePct) + "%" }}
                   />
                 </div>
+                <p className="mt-1 text-sm text-[var(--dim)]">
+                  Plancher occupé : {fmtFloorM(load.floorLengthM)} sur {fmtFloorM(load.bedLengthM)}{" "}
+                  de plateau.
+                </p>
                 <ul className="mt-2 space-y-1 text-sm">
                   {load.units.map((u) => (
                     <li key={u.name}>
@@ -2081,10 +2062,11 @@ function ChargementScreen({ presets, onFaireItineraire }: { presets: Preset[]; o
           Comment c'est calculé (estimation)
         </h2>
         <ul className="mt-2 list-disc space-y-1 pl-5">
-          <li>Un article doit tenir dans le plateau du camion : sa hauteur ne dépasse pas la hauteur utile, et sa longueur et sa largeur tiennent dans le plateau (on peut tourner l'article : longueur et largeur sont interchangeables). Un tube est compté comme un rectangle de longueur × diamètre × diamètre (son encombrement).</li>
+          <li>Un article doit tenir dans le plateau du camion : sa hauteur ne dépasse pas la hauteur utile, et sa longueur et sa largeur tiennent dans le plateau (on peut tourner l'article : longueur et largeur sont interchangeables). Si tu renseignes un diamètre, l'article est compté comme un tube : un rectangle de longueur × diamètre × diamètre (son encombrement).</li>
           <li>Nombre de camions = le plus contraignant entre le poids (poids total divisé par la charge utile, arrondi au-dessus) et le volume (volume total divisé par le volume utile du plateau, arrondi au-dessus).</li>
           <li>La recommandation est la flotte avec le moins de camions possible ; à nombre égal, le plus petit véhicule.</li>
           <li>Le détail par camion remplit les plus gros articles d'abord. Un article non empilable réserve toute la hauteur utile au-dessus de lui : le remplissage peut alors demander un camion de plus que le calcul poids / volume, et c'est indiqué.</li>
+          <li>Mètre plancher : la longueur de plateau occupée au sol (surface au sol totale divisée par la largeur du plateau ; 1 mètre plancher = 1 m de plateau sur toute sa largeur). Les articles empilables comptent pour leur surface divisée par le nombre de couches qui tiennent en hauteur. Le détail par camion indique le plancher occupé sur la longueur du plateau : ça dit si ça tient au sol.</li>
           <li>Charges utiles et plateaux : valeurs standard françaises (semi-remorque 44 t : 29 t utiles, plateau 13,6 × 2,48 × 2,7 m ; camion 32 t : 19 t utiles, plateau 7,6 × 2,48 × 2,6 m). Le poids et les dimensions exacts de ton véhicule peuvent différer : vérifie avant de charger.</li>
           <li>Estimation seulement : l'arrimage, le centrage des charges et la signalisation sur place font foi.</li>
         </ul>
@@ -2498,7 +2480,7 @@ function HelpScreen() {
     ],
     [
       "Matériel à transporter",
-      "Saisis une liste de matériel avec le poids et les dimensions de chaque article — rectangulaire (longueur, largeur, hauteur) ou tube (longueur et diamètre) : l'appli estime combien de camions il faut et de quel type (semi-remorque 44 t, camion 32 t ou porteur plus petit), avec le détail article par article, camion par camion. Un tube est compté comme un rectangle de longueur × diamètre × diamètre (son encombrement). Un article doit tenir dans le plateau du camion (longueur et largeur interchangeables). Le nombre de camions est le plus contraignant entre le poids (poids total divisé par la charge utile, arrondi au-dessus) et le volume (volume total divisé par le volume utile du plateau, arrondi au-dessus). Les charges utiles et les dimensions de plateau sont des valeurs standard françaises, affichées dans le tableau. C'est une estimation : la signalisation et le bon sens sur place font foi. Le bouton « Faire l'itinéraire avec ces camions » envoie la flotte recommandée vers l'itinéraire (un seul camion : il est déjà sélectionné) ou vers la Tournée (plusieurs camions : un par entrée, même trajet pour tous) ; tu saisis ensuite le départ et la destination.",
+      "Saisis une liste de matériel avec le poids et les dimensions de chaque article (nom, poids, longueur, largeur, hauteur, quantité) : l'appli estime combien de camions il faut et de quel type (semi-remorque 44 t, camion 32 t ou porteur plus petit), avec le détail article par article, camion par camion. Le poids est toujours obligatoire, quelle que soit la marchandise. Si tu renseignes un diamètre, l'article est compté comme un tube : un rectangle de longueur × diamètre × diamètre (son encombrement). Un article doit tenir dans le plateau du camion (longueur et largeur interchangeables). Le nombre de camions est le plus contraignant entre le poids (poids total divisé par la charge utile, arrondi au-dessus) et le volume (volume total divisé par le volume utile du plateau, arrondi au-dessus). Le détail par camion indique aussi le mètre plancher occupé (la longueur de plateau au sol) : ça dit si ça tient au sol. Les charges utiles et les dimensions de plateau sont des valeurs standard françaises, affichées dans le tableau. C'est une estimation : la signalisation et le bon sens sur place font foi. Le bouton « Faire l'itinéraire avec ces camions » envoie la flotte recommandée vers l'itinéraire (un seul camion : il est déjà sélectionné) ou vers la Tournée (plusieurs camions : un par entrée, même trajet pour tous) ; tu saisis ensuite le départ et la destination.",
     ],
     [
       "Feuille de route",
