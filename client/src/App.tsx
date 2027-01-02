@@ -12,6 +12,7 @@ import {
   LayoutDashboard,
   LogOut,
   Mail,
+  Navigation,
   Package,
   Plus,
   Route as RouteIcon,
@@ -30,6 +31,7 @@ import { api, type ApiResponse } from "./api";
 
 const FIELDS = actionFields<typeof Actions>();
 import { Logo, PlaceInput, ProfileEditor, ResultView } from "./components";
+import { DrivingMode } from "./driving";
 import {
   computeChargement,
   fmtBed,
@@ -760,6 +762,7 @@ function ItineraireScreen({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [calculating, setCalculating] = useState(false);
+  const [driving, setDriving] = useState(false);
   const calcSeq = useRef(0);
   const lastSignature = useRef("");
 
@@ -811,6 +814,14 @@ function ItineraireScreen({
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signature]);
+
+  // Mode conduite, sortie de route : le départ devient la position
+  // actuelle du camion et le calcul repart tout seul (même mécanisme
+  // que quand on change une adresse).
+  const recalculateFrom = (position: Place) => {
+    setPlaces((prev) => [position, ...prev.slice(1)]);
+    lastSignature.current = "";
+  };
 
   const setPlaceAt = (index: number, place: Place | null) => {
     setPlaces((prev) => prev.map((p, i) => (i === index ? place : p)));
@@ -887,6 +898,21 @@ function ItineraireScreen({
   };
 
   const savedItineraires = saved.filter((r) => r.kind === "itineraire");
+
+  // Mode conduite : remplace tout l'écran (formulaire compris) pour
+  // rester lisible sur téléphone en roulant. Quitter revient ici,
+  // l'itinéraire calculé est toujours affiché normalement.
+  if (driving && result && ready) {
+    return (
+      <DrivingMode
+        places={places.filter((p): p is Place => p !== null)}
+        result={result}
+        calculating={calculating}
+        onRecalculate={recalculateFrom}
+        onExit={() => setDriving(false)}
+      />
+    );
+  }
 
   return (
     <div className="grid gap-5 lg:grid-cols-[420px_1fr]">
@@ -1002,6 +1028,11 @@ function ItineraireScreen({
           {result && ready && (
             <button type="button" onClick={() => save.mutate()} disabled={save.isPending} className={navyBtn + " w-full"}>
               <Save size={17} aria-hidden /> Sauvegarder cet itinéraire
+            </button>
+          )}
+          {result && ready && (
+            <button type="button" onClick={() => setDriving(true)} className={primaryBtn + " w-full"}>
+              <Navigation size={20} aria-hidden /> Mode conduite
             </button>
           )}
         </div>
