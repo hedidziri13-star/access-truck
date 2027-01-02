@@ -712,9 +712,18 @@ function fitView(points: [number, number][]): { center: { lat: number; lng: numb
 export function RouteMap({
   places,
   result,
+  followCenter,
+  truckPosition,
+  mapClassName,
 }: {
   places: Place[];
   result: RouteResult;
+  /** Mode conduite : centre suivi en direct (le camion). */
+  followCenter?: { lat: number; lng: number } | null;
+  /** Mode conduite : position du camion (point bleu). */
+  truckPosition?: { lat: number; lng: number } | null;
+  /** Hauteur de la carte (mode conduite : plus grande). */
+  mapClassName?: string;
 }) {
   const [unavailable, setUnavailable] = useState(false);
   const points = useMemo(
@@ -793,8 +802,10 @@ export function RouteMap({
         overlays={overlays}
         center={view.center}
         zoom={view.zoom}
+        followCenter={followCenter}
+        truckPosition={truckPosition}
         baseStyle="light"
-        className="h-[340px] w-full sm:h-[420px]"
+        className={mapClassName ?? "h-[340px] w-full sm:h-[420px]"}
         onUnavailable={() => setUnavailable(true)}
         marker={(_place, index) => {
           const letter = index === 0 ? "A" : index === places.length - 1 ? "B" : String(index);

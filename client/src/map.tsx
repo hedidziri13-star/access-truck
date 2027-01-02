@@ -36,6 +36,12 @@ export interface MapViewerProps {
   selectedIndex?: number | null;
   /** Appelé quand la carte ne peut pas démarrer : on affiche le repli. */
   onUnavailable: () => void;
+  /** Mode conduite : centre suivi en direct (le camion). Prioritaire
+   * sur `center` quand il est renseigné ; zoom 16 par défaut. */
+  followCenter?: { lat: number; lng: number } | null;
+  followZoom?: number;
+  /** Position du camion en mode conduite : point bleu sur la carte. */
+  truckPosition?: { lat: number; lng: number } | null;
   /** Dimensionner la carte ici : sans hauteur résolue, rien ne s'affiche. */
   className?: string;
   style?: CSSProperties;
@@ -88,6 +94,9 @@ export function MapViewer(props: MapViewerProps): ReactElement {
     onSelectPlace,
     selectedIndex,
     onUnavailable,
+    followCenter,
+    followZoom,
+    truckPosition,
     className,
     style,
   } = props;
@@ -131,7 +140,10 @@ export function MapViewer(props: MapViewerProps): ReactElement {
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    if (center) {
+    if (followCenter) {
+      // Mode conduite : la carte suit le camion.
+      map.setView([followCenter.lat, followCenter.lng], followZoom ?? 16);
+    } else if (center) {
       map.setView([center.lat, center.lng], zoom ?? 12);
     } else if (places.length > 0) {
       const bounds = L.latLngBounds(places.map((p) => [p.lat, p.lng] as [number, number]));
@@ -140,7 +152,7 @@ export function MapViewer(props: MapViewerProps): ReactElement {
       map.setView([46.6, 2.4], 5);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [center?.lat, center?.lng, zoom]);
+  }, [center?.lat, center?.lng, zoom, followCenter?.lat, followCenter?.lng, followZoom]);
 
   // Repères + tracé.
   useEffect(() => {
@@ -178,8 +190,22 @@ export function MapViewer(props: MapViewerProps): ReactElement {
       });
       m.addTo(layer);
     });
+    if (truckPosition) {
+      // Mode conduite : point bleu du camion, avec halo.
+      const icon = L.divIcon({
+        html:
+          '<div style="position:relative;width:34px;height:34px">' +
+          '<div style="position:absolute;inset:0;border-radius:50%;background:rgba(11,95,165,.25)"></div>' +
+          '<div style="position:absolute;inset:8px;border-radius:50%;background:#0b5fa5;border:3px solid #fff;box-shadow:0 1px 5px rgba(0,0,0,.5)"></div>' +
+          "</div>",
+        className: "",
+        iconSize: [34, 34],
+        iconAnchor: [17, 17],
+      });
+      L.marker([truckPosition.lat, truckPosition.lng], { icon, interactive: false }).addTo(layer);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [places, overlays, selectedIndex]);
+  }, [places, overlays, selectedIndex, truckPosition?.lat, truckPosition?.lng]);
 
   return <div ref={containerRef} className={className} style={style} />;
 }
