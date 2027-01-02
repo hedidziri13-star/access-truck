@@ -150,6 +150,19 @@ export interface RouteAlert {
   lines: [string, string][];
 }
 
+export interface RouteStop {
+  type: "rest_area" | "fuel";
+  /** Libellé affiché : « Aire de repos », « Aire de services » ou « Station-service ». */
+  label: string;
+  name: string | null;
+  /** Position le long de l'itinéraire, en km depuis le départ. */
+  cumKm: number;
+  /** Écart latéral à l'itinéraire, en mètres. */
+  distM: number;
+  lat: number;
+  lng: number;
+}
+
 export interface LegResult {
   fromLabel: string;
   toLabel: string;
@@ -192,6 +205,10 @@ export interface RouteComputation {
   totalDurationSec: number | null;
   legs: LegResult[];
   alerts: RouteAlert[];
+  /** Aires de repos et stations-service près de l'itinéraire, triées par
+   * distance sur le trajet. Un bonus : vide si la recherche n'a rien
+   * donné ou n'a pas répondu à temps. */
+  stops: RouteStop[];
   derogationLines: string[];
   adrReminder: { title: string; lines: [string, string][] } | null;
   sources: SourcesInfo;
@@ -1344,6 +1361,106 @@ async function fetchOsmRestrictions(
   };
 }
 
+// ---------- aires de repos et stations-service le long du trajet ----------
+
+const STOPS_MAX = 12;
+const STOPS_RADIUS_M = 1000;
+/** Temps maximum accordé à la recherche des aires : au-delà, le trajet
+ * s'affiche sans elles — ce sont un bonus, pas un blocage. */
+const STOPS_TIMEOUT_MS = 15000;
+
+/** Aires de repos (`highway=rest_area` / `highway=services`) et
+ * stations-service (`amenity=fuel`) proches d'un itinéraire, triées par
+ * distance sur le trajet. Fonction pure (géométrie + éléments OSM) :
+ * testable sans appel réseau. */
+export function routeStopsFromElements(points: Pt[], elements: OsmElement[]): RouteStop[] {
+  if (points.length < 2 || !elements.length) return [];
+  const ctx = routeContext(points);
+  const seenEl = new Set<string>();
+  const stops: RouteStop[] = [];
+  for (const el of elements) {
+    const elKey = (el.type || "node") + "/" + el.id;
+    if (seenEl.has(elKey)) continue;
+    seenEl.add(elKey);
+    let geomPts: Pt[] | null = null;
+    if (el.geometry && el.geometry.length) geomPts = el.geometry.map((pt) => [pt.lat, pt.lon] as Pt);
+    else if (el.lat != null && el.lon != null) geomPts = [[el.lat, el.lon]];
+    else if (el.center) geomPts = [[el.center.lat, el.center.lon]];
+    if (!geomPts) continue;
+    const tags = el.tags || {};
+    const isFuel = tags.amenity === "fuel";
+    const isServices = tags.highway === "services";
+    const type = isFuel ? "fuel" : "rest_area";
+    const label = isFuel ? "Station-service" : isServices ? "Aire de services" : "Aire de repos";
+    const rel = geometryRelation(ctx, geomPts, STOPS_RADIUS_M, false);
+    if (!rel || rel.dist > STOPS_RADIUS_M) continue;
+    const name = tags.name || tags.brand || tags.operator || null;
+    stops.push({
+      type,
+      label,
+      name,
+      cumKm: Math.round(rel.cumKm * 10) / 10,
+      distM: Math.round(rel.dist),
+      lat: rel.lat,
+      lng: rel.lng,
+    });
+  }
+  // Déduplication : une même station peut exister à la fois comme nœud
+  // et comme chemin (même nom, à moins de 300 m) — on garde la plus
+  // proche du trajet. Deux aires de sens opposés sur autoroute portent
+  // souvent le même nom : une seule ligne suffit pour s'arrêter.
+  stops.sort((a, b) => a.distM - b.distM);
+  const kept: RouteStop[] = [];
+  for (const s of stops) {
+    const dup = kept.some(
+      (k) =>
+        k.type === s.type &&
+        distMeters([k.lat, k.lng], [s.lat, s.lng]) <= 300 &&
+        k.name === s.name,
+    );
+    if (!dup) kept.push(s);
+  }
+  kept.sort((a, b) => a.cumKm - b.cumKm || a.distM - b.distM);
+  return kept.slice(0, STOPS_MAX);
+}
+
+async function fetchRouteStops(points: Pt[]): Promise<RouteStop[]> {
+  // Un point tous les ~5 km suffit : les aires et stations sont
+  // cherchées dans un rayon d'1 km autour de chacun.
+  const anchors = samplePoints(points, 40, 5000);
+  if (!anchors.length) return [];
+  const chunks: Pt[][] = [];
+  for (let i = 0; i < anchors.length; i += 16) chunks.push(anchors.slice(i, i + 16));
+  const elements: OsmElement[] = [];
+  let nextChunk = 0;
+  async function worker(workerId: number): Promise<void> {
+    while (nextChunk < chunks.length) {
+      const chunkIndex = nextChunk++;
+      const chunk = chunks[chunkIndex] as Pt[];
+      const coords = chunk.map((pt) => pt[0].toFixed(5) + "," + pt[1].toFixed(5)).join(",");
+      const around = "(around:" + STOPS_RADIUS_M + "," + coords + ")";
+      const query =
+        "[out:json][timeout:20];(" +
+        "node" + around + "[amenity=fuel];" +
+        "way" + around + "[amenity=fuel];" +
+        "node" + around + "[highway=rest_area];" +
+        "way" + around + "[highway=rest_area];" +
+        "node" + around + "[highway=services];" +
+        "way" + around + "[highway=services];" +
+        ");out geom tags 500;";
+      try {
+        const data = await overpassQuery(query, 20000, workerId + chunkIndex);
+        for (const el of data.elements || []) elements.push(el);
+      } catch {
+        // Un tronçon manqué n'empêche pas les autres : les aires sont
+        // un bonus, le trajet s'affiche quand même.
+      }
+    }
+  }
+  await Promise.all([worker(0), worker(1)]);
+  return routeStopsFromElements(points, elements);
+}
+
 // ---------- data.gouv.fr : complément par territoire ----------
 
 interface DataGouvDataset {
@@ -1959,6 +2076,7 @@ export async function computeRoute(input: {
   const advised = !!advisedLeg;
 
   let alerts: AlertDraft[] = [];
+  let stops: RouteStop[] = [];
   let sources: SourcesInfo = {
     osm: { chunks: 0, failedChunks: 0, error: true, anchors: 0, radiusM: 0, routeKm: 0 },
     dataGouv: { departments: [], catalogError: true, datasets: [] },
@@ -1967,14 +2085,23 @@ export async function computeRoute(input: {
   };
   if (allPoints.length >= 2) {
     const ctx = routeContext(allPoints);
-    const [osm, dg, dlg] = await Promise.all([
+    // Les aires sont un bonus : si leur recherche dépasse le délai, le
+    // trajet s'affiche sans elles (la course se résout en liste vide,
+    // la requête en cours est simplement abandonnée).
+    const stopsJob: Promise<RouteStop[]> = Promise.race([
+      fetchRouteStops(allPoints).catch(() => [] as RouteStop[]),
+      new Promise<RouteStop[]>((resolve) => setTimeout(() => resolve([]), STOPS_TIMEOUT_MS)),
+    ]);
+    const [osm, dg, dlg, stopsFound] = await Promise.all([
       fetchOsmRestrictions(allPoints, effectiveProfile, ctx, targets),
       fetchDataGouvTonnage(allPoints, effectiveProfile, ctx, targets, profile.weight).catch(() => ({
         alerts: [] as AlertDraft[],
         info: { departments: [] as string[], catalogError: true, datasets: [] as SourcesInfo["dataGouv"]["datasets"] },
       })),
       fetchDialogTonnage(effectiveProfile, ctx, targets, profile.weight),
+      stopsJob,
     ]);
+    stops = stopsFound;
     const osmAlerts = osm.info.error
       ? []
       : buildOsmAlerts(osm.elements, effectiveProfile, ctx, targets, profile.weight, advised);
@@ -2221,6 +2348,7 @@ export async function computeRoute(input: {
     totalDurationSec,
     legs,
     alerts: trimmedAlerts,
+    stops,
     derogationLines,
     adrReminder: adrReminder(effectiveProfile, advised),
     sources,

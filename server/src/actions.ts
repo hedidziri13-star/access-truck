@@ -196,6 +196,16 @@ const alertSchema = z.object({
   lines: z.array(z.tuple([z.string(), z.string()])),
 });
 
+const stopSchema = z.object({
+  type: z.enum(["rest_area", "fuel"]),
+  label: z.string(),
+  name: z.string().nullable(),
+  cumKm: z.number(),
+  distM: z.number(),
+  lat: z.number(),
+  lng: z.number(),
+});
+
 const routeResultSchema = z.object({
   verdict: z.enum(["ok", "difficult", "vl", "blocked", "verify", "error"]),
   verdictTitle: z.string(),
@@ -222,6 +232,7 @@ const routeResultSchema = z.object({
     }),
   ),
   alerts: z.array(alertSchema),
+  stops: z.array(stopSchema),
   derogationLines: z.array(z.string()),
   adrReminder: z
     .object({ title: z.string(), lines: z.array(z.tuple([z.string(), z.string()])) })
