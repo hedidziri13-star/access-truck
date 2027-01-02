@@ -31,6 +31,7 @@ import { api, type ApiResponse } from "./api";
 
 const FIELDS = actionFields<typeof Actions>();
 import { Logo, PlaceInput, ProfileEditor, ResultView } from "./components";
+import { readOfflineRoute, saveOfflineRoute, useOnlineStatus, type OfflineRoute } from "./offline";
 import { DrivingMode } from "./driving";
 import {
   computeChargement,
@@ -202,6 +203,7 @@ export function App() {
   };
 
   const publicScreen = screen === "legal" || screen === "contact" || screen === "aide";
+  const online = useOnlineStatus();
 
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
@@ -270,6 +272,16 @@ export function App() {
           </nav>
         )}
       </header>
+
+      {!online && (
+        <div
+          role="status"
+          className="bg-[var(--warn-bg)] px-4 py-2 text-center text-sm font-semibold text-[var(--warn)]"
+        >
+          Hors-ligne : le trajet enregistré reste consultable, mais le recalcul est impossible
+          sans réseau.
+        </div>
+      )}
 
       <main className="mx-auto max-w-6xl px-4 pb-10 pt-5">
         {me.isPending ? (
@@ -765,6 +777,10 @@ function ItineraireScreen({
   const [notice, setNotice] = useState("");
   const [calculating, setCalculating] = useState(false);
   const [driving, setDriving] = useState(false);
+  // Trajet enregistré réaffiché hors-ligne (null quand le trajet affiché
+  // vient d'un calcul en ligne).
+  const [offlineRoute, setOfflineRoute] = useState<OfflineRoute | null>(null);
+  const online = useOnlineStatus();
   const calcSeq = useRef(0);
   const lastSignature = useRef("");
 
@@ -773,6 +789,34 @@ function ItineraireScreen({
     if (initialPreset) onPrefillUsed?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Hors-ligne : si on ouvre l'écran sans réseau, on réaffiche le dernier
+  // trajet calculé sur ce téléphone, avec son bandeau.
+  useEffect(() => {
+    if (navigator.onLine) return;
+    const savedRoute = readOfflineRoute();
+    if (!savedRoute) return;
+    setPlaces(savedRoute.places);
+    setProfile(savedRoute.profile);
+    setPresetKey(savedRoute.presetKey || "custom");
+    setAvoidTolls(!!savedRoute.avoidTolls);
+    setAvoidHighways(!!savedRoute.avoidHighways);
+    setResult(savedRoute.result);
+    setOfflineRoute(savedRoute);
+    lastSignature.current = JSON.stringify({
+      places: savedRoute.places,
+      profile: savedRoute.profile,
+      avoidTolls: !!savedRoute.avoidTolls,
+      avoidHighways: !!savedRoute.avoidHighways,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Retour du réseau : le trajet affiché n'est plus « enregistré », le
+  // bandeau hors-ligne disparaît (le trajet reste affiché).
+  useEffect(() => {
+    if (online) setOfflineRoute(null);
+  }, [online]);
 
   const ready = places.every((p) => p !== null);
   const signature = useMemo(
@@ -784,6 +828,14 @@ function ItineraireScreen({
   );
 
   const runCalc = async (sig: string) => {
+    // Hors-ligne : le calcul est côté serveur, impossible sans réseau.
+    // Le trajet enregistré reste consultable (bandeau ci-dessus).
+    if (!navigator.onLine) {
+      setError(
+        "Hors-ligne : recalcul impossible sans réseau. Le trajet enregistré reste consultable.",
+      );
+      return;
+    }
     const seq = ++calcSeq.current;
     setCalculating(true);
     setError("");
@@ -798,6 +850,19 @@ function ItineraireScreen({
       if (calcSeq.current !== seq) return;
       lastSignature.current = sig;
       setResult(res);
+      setOfflineRoute(null);
+      // Dernier trajet calculé : gardé sur le téléphone pour le
+      // consulter hors-ligne (zone blanche).
+      saveOfflineRoute({
+        places: places.filter((p): p is Place => p !== null),
+        profile,
+        presetKey,
+        avoidTolls,
+        avoidHighways,
+        result: res,
+        title,
+        savedAt: new Date().toISOString(),
+      });
     } catch (e) {
       if (calcSeq.current !== seq) return;
       setError(e instanceof Error ? e.message : "Calcul impossible pour le moment.");
@@ -1058,6 +1123,15 @@ function ItineraireScreen({
         )}
       </div>
       <div>
+        {offlineRoute && result && ready && (
+          <p
+            role="status"
+            className="mb-3 rounded-xl bg-[var(--warn-bg)] p-3 text-sm font-semibold text-[var(--warn)]"
+          >
+            Hors-ligne — trajet enregistré le {fmtDateTime(offlineRoute.savedAt)} : consultable,
+            mais le recalcul est impossible sans réseau.
+          </p>
+        )}
         {result && ready ? (
           <ResultView
             places={places.filter((p): p is Place => p !== null)}
@@ -1072,8 +1146,9 @@ function ItineraireScreen({
               Prêt à vérifier un accès
             </p>
             <p className="mt-1 max-w-md text-[var(--dim)]">
-              Le verdict (Accès possible, Parcours difficile, Accès VL uniquement, Accès impossible),
-              la carte, les limitations et la feuille de route s'afficheront ici.
+              {!online
+                ? "Hors-ligne : aucun trajet enregistré sur ce téléphone. Retrouve du réseau, calcule un itinéraire, et il restera consultable ensuite sans réseau."
+                : "Le verdict (Accès possible, Parcours difficile, Accès VL uniquement, Accès impossible), la carte, les limitations et la feuille de route s'afficheront ici."}
             </p>
           </div>
         )}
@@ -2656,6 +2731,10 @@ function HelpScreen() {
     [
       "Feuille de route",
       "Une fois le départ et l'arrivée trouvés, le descriptif de l'itinéraire s'affiche étape par étape, comme un GPS : routes empruntées et directions à suivre, pour chaque tronçon. Chaque calcul produit aussi une feuille de route : trajet, descriptif étape par étape, verdict, dérogations et autorisations à prévoir et sources. Tu peux la copier, l'envoyer par SMS ou mail, la télécharger, ou l'imprimer depuis le menu de ton navigateur.",
+    ],
+    [
+      "Hors-ligne (zone blanche)",
+      "Le dernier itinéraire calculé est gardé sur ton téléphone : sans réseau, l'appli le réaffiche avec sa carte, ses étapes, sa feuille de route et ses limitations — la carte montre les zones déjà visitées. En revanche, le recalcul, la recherche d'adresses et la connexion demandent du réseau : en zone blanche, prépare ton trajet avant de partir. Pour que l'appli s'ouvre hors-ligne, ouvre-la une première fois en ligne ; tu peux aussi l'ajouter à ton écran d'accueil depuis le menu du navigateur.",
     ],
     [
       "Compte et mot de passe oublié",
