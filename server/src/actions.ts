@@ -129,10 +129,11 @@ const DEFAULT_SETTINGS: Record<string, string> = {
     "L'application signale les limitations de tonnage, de gabarit et les interdictions " +
     "répertoriées le long d'un trajet.\n\n" +
     "Propriété intellectuelle : Access Truck, son nom, son logo, son code source, son design " +
-    "et ses contenus appartiennent exclusivement à Dziri Corporate et sont protégés par le " +
-    "droit d'auteur. Toute copie, reproduction, imitation ou réutilisation, même partielle, " +
-    "de l'application, sans autorisation écrite préalable de Dziri Corporate, est interdite " +
-    "et pourra faire l'objet de poursuites.\n\n" +
+    "et ses contenus sont la propriété exclusive de Dziri Corporate, représentée par " +
+    "M. Hedi Dziri, et sont protégés par le droit d'auteur. Toute copie, reproduction, " +
+    "imitation ou réutilisation, même partielle, de l'application, sans autorisation écrite " +
+    "préalable de Dziri Corporate, représentée par M. Hedi Dziri, est interdite et pourra " +
+    "faire l'objet de poursuites.\n\n" +
     "Carte : © OpenStreetMap et ses contributeurs.\n\n" +
     "Dérogations et autorisations : les demandes de dérogation de tonnage et les demandes " +
     "d'autorisation de livraison sont à la charge des utilisateurs. " +
