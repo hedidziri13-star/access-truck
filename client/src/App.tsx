@@ -1902,17 +1902,17 @@ function ChargementScreen({ presets, onFaireItineraire }: { presets: Preset[]; o
             ))}
           </ul>
           <div className="mt-3 grid grid-cols-3 gap-2">
-            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3">
-              <p className="text-sm text-[var(--dim)]">Poids total</p>
-              <p className="font-display text-2xl font-bold">{fmtKg(result.totalWeightKg)}</p>
+            <div className="flex flex-col rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3">
+              <p className="text-sm leading-tight text-[var(--dim)]">Poids total</p>
+              <p className="mt-auto pt-1 font-display text-2xl font-bold">{fmtKg(result.totalWeightKg)}</p>
             </div>
-            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3">
-              <p className="text-sm text-[var(--dim)]">Mètre plancher total</p>
-              <p className="font-display text-2xl font-bold">{fmtFloorM(result.totalFloorM)}</p>
+            <div className="flex flex-col rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3">
+              <p className="text-sm leading-tight text-[var(--dim)]">Mètre plancher</p>
+              <p className="mt-auto pt-1 font-display text-2xl font-bold">{fmtFloorM(result.totalFloorM)}</p>
             </div>
-            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3">
-              <p className="text-sm text-[var(--dim)]">Volume total</p>
-              <p className="font-display text-2xl font-bold">{fmtM3(result.totalVolumeM3)}</p>
+            <div className="flex flex-col rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3">
+              <p className="text-sm leading-tight text-[var(--dim)]">Volume total</p>
+              <p className="mt-auto pt-1 font-display text-2xl font-bold">{fmtM3(result.totalVolumeM3)}</p>
             </div>
           </div>
         </section>
