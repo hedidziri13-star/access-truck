@@ -1677,12 +1677,19 @@ function ChargementScreen({ presets, onFaireItineraire }: { presets: Preset[]; o
   const [diameterCm, setDiameterCm] = useState("");
   const [qty, setQty] = useState("1");
   const [stackable, setStackable] = useState(true);
+  // Matière dangereuse du chargement, cochée ou pas : si oui, classe 3 GNR,
+  // transmise à l'itinéraire (et à la tournée) avec le camion.
+  const [hazmat, setHazmat] = useState(false);
   const [formError, setFormError] = useState("");
   const idRef = useRef(0);
 
   const result = useMemo(() => computeChargement(items, presets), [items, presets]);
   const preset32 = result.options.find((o) => o.key === "32");
   // Flotte recommandée, un camion par chargement réel (détail par camion).
+  // La case « Matière dangereuse » du client est appliquée au profil de
+  // chaque camion : cochée, c'est la classe 3 GNR, transmise à l'itinéraire
+  // et à la tournée, quel que soit le type de camion (même un fourgon).
+  // Décochée, l'ADR est enlevée du profil, même pour un 32 t.
   const fleet = useMemo<FleetTruck[]>(() => {
     const best = result.best;
     if (!best) return [];
@@ -1690,8 +1697,11 @@ function ChargementScreen({ presets, onFaireItineraire }: { presets: Preset[]; o
       presets.find((p) => p.key === best.key) || FALLBACK_PRESETS.find((p) => p.key === best.key);
     if (!preset) return [];
     const count = result.loads.length > 0 ? result.loads.length : best.trucks;
-    return Array.from({ length: count }, () => ({ key: best.key, profile: preset.profile }));
-  }, [result, presets]);
+    const profile: Profile = hazmat
+      ? { ...preset.profile, hazmat: true, adrClass: "3", product: "GNR" }
+      : { ...preset.profile, hazmat: false, product: "" };
+    return Array.from({ length: count }, () => ({ key: best.key, profile }));
+  }, [result, presets, hazmat]);
 
   // Nombre réel de camions : le détail par camion (encombrement des non
   // empilables, mètre plancher) peut demander plus de camions que le calcul
@@ -1850,6 +1860,22 @@ function ChargementScreen({ presets, onFaireItineraire }: { presets: Preset[]; o
           />
           Empilable (on peut gerber dessus)
         </label>
+        <label className="mt-3 flex items-center gap-2 text-sm font-semibold">
+          <input
+            type="checkbox"
+            className="h-5 w-5 accent-[var(--accent)]"
+            checked={hazmat}
+            onChange={(e) => setHazmat(e.target.checked)}
+          />
+          Matière dangereuse (ADR)
+        </label>
+        {hazmat && (
+          <p className="mt-1 text-sm text-[var(--dim)]">
+            Classe 3 — Liquides inflammables (GNR). L'itinéraire en tiendra compte
+            (interdictions matières dangereuses, tunnels). Pour une autre classe, tu pourras la
+            changer dans l'écran Itinéraire.
+          </p>
+        )}
         {formError && <p className="mt-2 text-sm font-semibold text-[var(--danger)]">{formError}</p>}
         <div className="mt-4 flex flex-wrap gap-2">
           <button type="button" onClick={addItem} className={primaryBtn}>
@@ -1965,6 +1991,12 @@ function ChargementScreen({ presets, onFaireItineraire }: { presets: Preset[]; o
             <p className="mt-2 text-sm text-white/80">
               Avec ton Camion 32 t : {preset32.trucks} camion{preset32.trucks > 1 ? "s" : ""} (
               {preset32.fillWeightPct} % du poids, {preset32.fillVolumePct} % du volume).
+            </p>
+          )}
+          {hazmat && (
+            <p className="mt-2 text-sm font-semibold text-white">
+              Matière dangereuse : ADR classe 3 — Liquides inflammables (GNR).
+              L'itinéraire en tiendra compte.
             </p>
           )}
           <button
@@ -2090,6 +2122,7 @@ function ChargementScreen({ presets, onFaireItineraire }: { presets: Preset[]; o
           <li>La recommandation est la flotte avec le moins de camions possible ; à nombre égal, le plus petit véhicule.</li>
           <li>Le détail par camion remplit les plus gros articles d'abord. Un article non empilable réserve toute la hauteur utile au-dessus de lui : le remplissage peut alors demander un camion de plus que le calcul poids / volume, et c'est indiqué.</li>
           <li>Mètre plancher (MPL) : la longueur de plateau occupée au sol (surface au sol totale divisée par la largeur du plateau ; 1 mètre plancher = 1 m de plateau sur toute sa largeur). Les articles empilables comptent pour leur surface divisée par le nombre de couches qui tiennent en hauteur. Le détail par camion indique le plancher occupé sur la longueur du plateau : ça dit si ça tient au sol. Le MPL total affiché entre le poids total et le volume total est la somme du plancher occupé dans tous les camions de la recommandation ; le tableau « Par type de camion » indique le même total pour chaque type de camion.</li>
+          <li>Matière dangereuse (ADR) : coche la case si ton chargement est une matière dangereuse (classe 3, GNR). Elle est transmise à l'itinéraire et à la tournée avec le camion, quel que soit son type (même un fourgon) : l'itinéraire évite les interdictions matières dangereuses et adapte les alertes de tunnels à cette classe. Décochée, aucune restriction ADR n'est appliquée. Pour une autre classe que la 3, tu peux la changer dans l'écran Itinéraire.</li>
           <li>Charges utiles et plateaux : valeurs standard françaises (semi-remorque 44 t : 29 t utiles, plateau 13,6 × 2,48 × 2,7 m ; camion 32 t : 19 t utiles, plateau 7,6 × 2,48 × 2,6 m). Le poids et les dimensions exacts de ton véhicule peuvent différer : vérifie avant de charger.</li>
           <li>Estimation seulement : l'arrimage, le centrage des charges et la signalisation sur place font foi.</li>
         </ul>
