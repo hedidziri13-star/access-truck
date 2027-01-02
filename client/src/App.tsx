@@ -1410,7 +1410,7 @@ function TourneeScreen({
                           onClick={() => setSendId(sendId === entry.id ? null : entry.id)}
                           className="rounded-lg bg-[var(--accent)] px-3.5 py-2 text-sm font-semibold text-white"
                         >
-                          Envoyer au chauffeur
+                          Envoyer le trajet
                         </button>
                       </>
                     )}
@@ -1425,7 +1425,7 @@ function TourneeScreen({
                   {sendId === entry.id && entry.result && (
                     <div className="mt-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3">
                       <p className="text-sm font-semibold">
-                        Message prêt pour le chauffeur (départ, destination, véhicule, verdict,
+                        Message prêt (départ, destination, véhicule, verdict,
                         dérogations) — l'appli prépare, tu envoies :
                       </p>
                       <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap rounded-lg bg-[var(--surface)] p-3 font-sans text-sm">
@@ -2554,7 +2554,7 @@ function HelpScreen() {
     ],
     [
       "Tournée (exploitant)",
-      "Ajoute les camions un par un avec leur départ et leur destination : chacun reçoit son statut (accès possible, parcours difficile, VL uniquement, impossible) et le récapitulatif. Chaque camion a sa propre classe ADR. Le bouton « Envoyer au chauffeur » prépare le message complet (trajet, descriptif étape par étape, véhicule et classe ADR, verdict, dérogations) à copier ou envoyer par SMS/mail. La tournée peut être sauvegardée sur ton compte. Quand la flotte vient de « Matériel à transporter », le départ et la destination sont saisis une fois pour tous les camions.",
+      "Ajoute les camions un par un avec leur départ et leur destination : chacun reçoit son statut (accès possible, parcours difficile, VL uniquement, impossible) et le récapitulatif. Chaque camion a sa propre classe ADR. Le bouton « Envoyer le trajet » prépare le message complet (trajet, descriptif étape par étape, véhicule et classe ADR, verdict, dérogations) à copier ou envoyer par SMS/mail, à qui tu veux. La tournée peut être sauvegardée sur ton compte. Quand la flotte vient de « Matériel à transporter », le départ et la destination sont saisis une fois pour tous les camions.",
     ],
     [
       "Mes camions",
