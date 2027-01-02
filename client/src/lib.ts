@@ -307,6 +307,13 @@ export function routeSheetText(input: {
         " (" + leg.vehicleName + ")",
     );
   });
+  if (result.stops.length) {
+    lines.push("");
+    lines.push("Aires et stations sur le trajet (à moins de 500 m de l'itinéraire, OpenStreetMap) :");
+    for (const s of result.stops) {
+      lines.push("  À " + fmtDist(s.cumKm) + " : " + s.label + (s.name ? " " + s.name : ""));
+    }
+  }
   // Descriptif GPS, étape par étape, pour chaque tronçon.
   lines.push("");
   lines.push("Descriptif de l'itinéraire, étape par étape :");

@@ -4,8 +4,10 @@ import {
   Ban,
   CheckCircle2,
   ChevronDown,
+  Coffee,
   Copy,
   Download,
+  Fuel,
   MapPin,
   Mic,
   MicOff,
@@ -1248,6 +1250,39 @@ export function ResultView({
           result.alerts.map((a, i) => <AlertCard key={a.title + i} alert={a} />)
         )}
       </section>
+
+      {result.stops.length > 0 && (
+        <section
+          aria-label="Aires de repos et stations-service"
+          className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4"
+        >
+          <h3 className="font-display text-xl font-semibold uppercase tracking-wide">
+            Aires et stations sur le trajet
+          </h3>
+          <p className="mt-1 text-sm text-[var(--dim)]">
+            À moins de 500 m de l'itinéraire, dans l'ordre du trajet (OpenStreetMap).
+          </p>
+          <ul className="mt-3 space-y-2">
+            {result.stops.map((s, i) => (
+              <li key={s.type + "-" + s.cumKm + "-" + i} className="flex items-center gap-3">
+                {s.type === "fuel" ? (
+                  <Fuel size={18} className="shrink-0 text-[var(--accent)]" aria-hidden />
+                ) : (
+                  <Coffee size={18} className="shrink-0 text-[var(--accent)]" aria-hidden />
+                )}
+                <span className="shrink-0 font-semibold">À {fmtDist(s.cumKm)}</span>
+                <span>
+                  {s.label}
+                  {s.name ? " — " + s.name : ""}
+                  {s.distM >= 100 && (
+                    <span className="text-sm text-[var(--dim)]"> · à {s.distM} m de la route</span>
+                  )}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <SourcesPanel result={result} profile={profile} />
 
