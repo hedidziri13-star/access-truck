@@ -170,12 +170,12 @@ export function craneMomentTm(weightKg: number, reachM: number): number {
   return Math.ceil((weightKg / 1000) * reachM);
 }
 
-/** Type de grue conseillé selon le moment de charge : jusqu'à 80 t·m une
- *  grue auxiliaire (HIAB) montée sur le camion suffit — sur un porteur 32 t,
- *  les grosses grues montées vont jusqu'à 80 t·m ; au-delà, il faut une
- *  grue mobile télescopique. */
+/** Type de grue conseillé selon le moment de charge : jusqu'à 80 t·m un
+ *  camion bras grue (grue auxiliaire HIAB montée sur le camion) suffit —
+ *  sur un porteur 32 t, les grosses grues montées vont jusqu'à 80 t·m ;
+ *  au-delà, il faut une grue mobile télescopique. */
 export function craneType(momentTm: number): string {
-  if (momentTm <= 80) return "grue auxiliaire (HIAB) montée sur le camion";
+  if (momentTm <= 80) return "camion bras grue";
   return "grue mobile télescopique";
 }
 
