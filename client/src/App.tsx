@@ -1901,14 +1901,18 @@ function ChargementScreen({ presets, onFaireItineraire }: { presets: Preset[]; o
               </li>
             ))}
           </ul>
-          <div className="mt-3 grid grid-cols-2 gap-3">
-            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+          <div className="mt-3 grid grid-cols-3 gap-2">
+            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3">
               <p className="text-sm text-[var(--dim)]">Poids total</p>
-              <p className="font-display text-3xl font-bold">{fmtKg(result.totalWeightKg)}</p>
+              <p className="font-display text-2xl font-bold">{fmtKg(result.totalWeightKg)}</p>
             </div>
-            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3">
+              <p className="text-sm text-[var(--dim)]">Mètre plancher total</p>
+              <p className="font-display text-2xl font-bold">{fmtFloorM(result.totalFloorM)}</p>
+            </div>
+            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3">
               <p className="text-sm text-[var(--dim)]">Volume total</p>
-              <p className="font-display text-3xl font-bold">{fmtM3(result.totalVolumeM3)}</p>
+              <p className="font-display text-2xl font-bold">{fmtM3(result.totalVolumeM3)}</p>
             </div>
           </div>
         </section>
@@ -2083,7 +2087,7 @@ function ChargementScreen({ presets, onFaireItineraire }: { presets: Preset[]; o
           <li>Nombre de camions = le nombre réel issu du détail par camion : au minimum le plus contraignant entre le poids (poids total divisé par la charge utile, arrondi au-dessus) et le volume (volume total divisé par le volume utile du plateau, arrondi au-dessus), plus les camions ajoutés par l'encombrement des articles non empilables et le mètre plancher.</li>
           <li>La recommandation est la flotte avec le moins de camions possible ; à nombre égal, le plus petit véhicule.</li>
           <li>Le détail par camion remplit les plus gros articles d'abord. Un article non empilable réserve toute la hauteur utile au-dessus de lui : le remplissage peut alors demander un camion de plus que le calcul poids / volume, et c'est indiqué.</li>
-          <li>Mètre plancher : la longueur de plateau occupée au sol (surface au sol totale divisée par la largeur du plateau ; 1 mètre plancher = 1 m de plateau sur toute sa largeur). Les articles empilables comptent pour leur surface divisée par le nombre de couches qui tiennent en hauteur. Le détail par camion indique le plancher occupé sur la longueur du plateau : ça dit si ça tient au sol.</li>
+          <li>Mètre plancher : la longueur de plateau occupée au sol (surface au sol totale divisée par la largeur du plateau ; 1 mètre plancher = 1 m de plateau sur toute sa largeur). Les articles empilables comptent pour leur surface divisée par le nombre de couches qui tiennent en hauteur. Le détail par camion indique le plancher occupé sur la longueur du plateau : ça dit si ça tient au sol. Le mètre plancher total affiché entre le poids total et le volume total est la somme du plancher occupé dans tous les camions de la recommandation.</li>
           <li>Charges utiles et plateaux : valeurs standard françaises (semi-remorque 44 t : 29 t utiles, plateau 13,6 × 2,48 × 2,7 m ; camion 32 t : 19 t utiles, plateau 7,6 × 2,48 × 2,6 m). Le poids et les dimensions exacts de ton véhicule peuvent différer : vérifie avant de charger.</li>
           <li>Estimation seulement : l'arrimage, le centrage des charges et la signalisation sur place font foi.</li>
         </ul>

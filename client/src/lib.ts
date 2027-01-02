@@ -40,6 +40,49 @@ export function fmtDateTime(iso: string): string {
   });
 }
 
+// ---------- CO2 estimé par trajet ----------
+
+/** Facteur d'émission du gazole routier B7, Base Carbone de l'ADEME
+ * (V23.6) : 3,10 kg CO2e par litre, cycle de vie (extraction, raffinage,
+ * transport et combustion). */
+export const CO2_PER_LITRE_DIESEL = 3.1;
+
+/** Consommation moyenne estimée (L/100 km, camion chargé, route mixte)
+ * selon le PTAC du véhicule. Ordres de grandeur usuels pour des poids
+ * lourds diesel ; la consommation réelle varie avec le chargement, le
+ * relief et la conduite. */
+export function fuelConsumptionL100Km(weightT: number): number {
+  if (weightT <= 2) return 7;
+  if (weightT <= 3.5) return 11;
+  if (weightT <= 7.5) return 16;
+  if (weightT <= 12) return 20;
+  if (weightT <= 19) return 24;
+  if (weightT <= 26) return 27;
+  if (weightT <= 32) return 30;
+  return 33;
+}
+
+/** CO2 estimé d'un trajet : litres de gazole et kg de CO2e. */
+export function co2ForTrip(
+  distanceKm: number,
+  weightT: number,
+): { litres: number; kgCO2: number } {
+  const litres = (distanceKm * fuelConsumptionL100Km(weightT)) / 100;
+  return { litres, kgCO2: litres * CO2_PER_LITRE_DIESEL };
+}
+
+/** Formate un poids de CO2 : kg en dessous d'une tonne, tonnes au-delà. */
+export function fmtCO2(kg: number): string {
+  return kg >= 1000 ? fmtNum(kg / 1000, 1) + " t de CO2" : Math.round(kg) + " kg de CO2";
+}
+
+/** Ligne d'affichage du CO2 estimé d'un trajet,
+ * ex. « ≈ 42 kg de CO2 · 13,5 L de gazole estimés ». */
+export function co2Line(distanceKm: number, weightT: number): string {
+  const { litres, kgCO2 } = co2ForTrip(distanceKm, weightT);
+  return "≈ " + fmtCO2(kgCO2) + " · " + fmtNum(litres, 1) + " L de gazole estimés";
+}
+
 // ---------- classes ADR ----------
 
 export interface AdrClassInfo {
@@ -249,6 +292,10 @@ export function routeSheetText(input: {
     lines.push(
       "Total : " + fmtDist(result.totalDistanceKm) + " · environ " + fmtTime(result.totalDurationSec) +
         " de conduite (estimation, hors pauses et livraisons).",
+    );
+    lines.push(
+      "CO2 estimé : " + co2Line(result.totalDistanceKm, profile.weight) +
+        " — estimation (gazole, facteur ADEME 3,10 kg CO2e/L, consommation selon le PTAC).",
     );
   }
   result.legs.forEach((leg, i) => {

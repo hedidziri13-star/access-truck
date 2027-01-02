@@ -210,6 +210,9 @@ export interface TruckLoad {
 export interface ChargementResult {
   totalWeightKg: number;
   totalVolumeM3: number;
+  /** Longueur de plancher totale occupée par tout le matériel, en mètres
+   * (somme du plancher occupé dans chaque camion de la recommandation). */
+  totalFloorM: number;
   unitCount: number;
   /** Articles qui ne tiennent dans aucun camion de la flotte. */
   oversized: { name: string; reason: string }[];
@@ -234,6 +237,7 @@ export function computeChargement(items: ChargementItem[], presets: Preset[]): C
   const empty: ChargementResult = {
     totalWeightKg,
     totalVolumeM3,
+    totalFloorM: 0,
     unitCount,
     oversized: [],
     options: [],
@@ -385,5 +389,13 @@ export function computeChargement(items: ChargementItem[], presets: Preset[]): C
       });
   }
 
-  return { totalWeightKg, totalVolumeM3, unitCount, oversized, options, best, loads, extraTrucks };
+  // Mètre plancher total : somme du plancher occupé dans chaque camion de
+  // la recommandation. Sans recommandation (articles trop grands pour tous
+  // les camions), repli sur la surface au sol totale divisée par la largeur
+  // d'un plateau de semi (2,48 m).
+  const totalFloorM = best
+    ? loads.reduce((s, l) => s + l.floorLengthM, 0)
+    : valid.reduce((s, it) => s + itemFootprintM2(it), 0) / 2.48;
+
+  return { totalWeightKg, totalVolumeM3, totalFloorM, unitCount, oversized, options, best, loads, extraTrucks };
 }

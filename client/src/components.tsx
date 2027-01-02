@@ -28,6 +28,7 @@ import {
   ADR_CLASSES,
   adrClassInfo,
   cleanDictation,
+  co2Line,
   fmtDateTime,
   fmtDist,
   fmtNum,
@@ -936,6 +937,13 @@ export function SourcesPanel({ result, profile }: { result: RouteResult; profile
               " choisie qui est appliquée aux alertes et aux restrictions de tunnels ci-dessus. Un tunnel interdit à ta classe mais autorisé à d'autres peut donc rester dans l'itinéraire : il est alors signalé en rouge « Autorisation nécessaire ici », ne t'y engage pas."
             : ", sans matières dangereuses."}
         </li>
+        <li>
+          <span className="font-semibold">CO2 estimé :</span> à partir de la distance du trajet
+          et d'une consommation moyenne de gazole selon le PTAC du véhicule (de 7 L/100 km pour un
+          VL à 33 L/100 km pour une semi 44 t), multipliée par le facteur de la Base Carbone de
+          l'ADEME : 3,10 kg de CO2e par litre de gazole (cycle de vie). C'est une estimation, pas
+          une mesure : la consommation réelle dépend du chargement, du relief et de la conduite.
+        </li>
       </ul>
     </section>
   );
@@ -1034,6 +1042,11 @@ export function ResultView({
                 <RouteIcon size={18} aria-hidden />
                 {fmtDist(result.totalDistanceKm)} · environ {fmtTime(result.totalDurationSec)} de
                 conduite
+              </p>
+            )}
+            {result.totalDistanceKm != null && (
+              <p className="mt-1 text-sm font-medium">
+                CO2 estimé : {co2Line(result.totalDistanceKm, profile.weight)}
               </p>
             )}
           </div>
