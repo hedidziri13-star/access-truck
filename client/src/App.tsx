@@ -1772,7 +1772,7 @@ function ChargementScreen({ presets, onFaireItineraire }: { presets: Preset[]; o
             <input
               className={inputCls + " mt-1"}
               value={name}
-              placeholder="Palette, tube acier, poutre…"
+              placeholder="Palette, colis, tube, machine…"
               onChange={(e) => setName(e.target.value)}
             />
           </label>
