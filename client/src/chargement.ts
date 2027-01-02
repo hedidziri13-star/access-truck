@@ -179,6 +179,18 @@ export function craneType(momentTm: number): string {
   return "grue mobile télescopique";
 }
 
+/** Poids estimé d'une grue auxiliaire montée sur le camion, en kg, selon
+ *  son moment de charge : une grue de chargement pèse de 1,5 à 5 t selon
+ *  sa classe (davantage pour les très grosses). Estimation : le poids
+ *  exact dépend du modèle de grue. */
+export function craneWeightKg(momentTm: number): number {
+  if (momentTm <= 10) return 1500;
+  if (momentTm <= 25) return 2500;
+  if (momentTm <= 60) return 3500;
+  if (momentTm <= 80) return 5000;
+  return 6000;
+}
+
 export function fmtM3(m3: number): string {
   return fmtNum(m3, m3 < 10 ? 1 : 0) + " m³";
 }
@@ -260,7 +272,13 @@ export interface ChargementResult {
   extraTrucks: number;
 }
 
-export function computeChargement(items: ChargementItem[], presets: Preset[]): ChargementResult {
+/** `payloadCutKg` : poids d'une grue montée sur le camion, en kg — il se
+ *  déduit de la charge utile de chaque camion (0 = pas de grue montée). */
+export function computeChargement(
+  items: ChargementItem[],
+  presets: Preset[],
+  payloadCutKg = 0,
+): ChargementResult {
   const valid = items.filter((it) => {
     if (it.qty < 1 || it.weightKg <= 0 || it.lengthCm <= 0) return false;
     if (isTube(it)) return it.diameterCm > 0;
@@ -290,18 +308,25 @@ export function computeChargement(items: ChargementItem[], presets: Preset[]): C
 
   const byKey = new Map(presets.map((p) => [p.key, p]));
 
+  // Charge utile effective : si une grue est montée sur le camion, son
+  // poids se déduit de la charge utile de chaque camion.
+  const specFor = (key: string): LoadingSpec | null => {
+    const preset = byKey.get(key);
+    if (!preset) return null;
+    const s = loadingSpec(key, preset.profile);
+    return { ...s, payloadKg: Math.max(0, s.payloadKg - payloadCutKg) };
+  };
+
   // Articles qui ne tiennent dans aucun camion de la flotte.
   const oversized: { name: string; reason: string }[] = [];
   for (const it of valid) {
     const fitsSomewhere = FREIGHT_PRESET_KEYS.some((key) => {
-      const preset = byKey.get(key);
-      if (!preset) return false;
-      const spec = loadingSpec(key, preset.profile);
+      const spec = specFor(key);
+      if (!spec) return false;
       return fitsInBed(it, spec) && it.weightKg <= spec.payloadKg;
     });
     if (!fitsSomewhere) {
-      const biggest = byKey.get("44");
-      const spec = biggest ? loadingSpec("44", biggest.profile) : null;
+      const spec = specFor("44");
       const tooHeavy = spec ? it.weightKg > spec.payloadKg : false;
       const tooBig = spec ? !fitsInBed(it, spec) : false;
       oversized.push({
@@ -319,7 +344,8 @@ export function computeChargement(items: ChargementItem[], presets: Preset[]): C
   for (const key of FREIGHT_PRESET_KEYS) {
     const preset = byKey.get(key);
     if (!preset) continue;
-    const spec = loadingSpec(key, preset.profile);
+    const spec = specFor(key);
+    if (!spec) continue;
     const volumeM3 = specVolumeM3(spec);
     const blockedItems = valid
       .filter((it) => !fitsInBed(it, spec) || it.weightKg > spec.payloadKg)
