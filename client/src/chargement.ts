@@ -183,6 +183,10 @@ export interface ChargementOption {
   /** Remplissage moyen de la flotte recommandée, en %. */
   fillWeightPct: number;
   fillVolumePct: number;
+  /** Mètre plancher total pour ce type de camion : longueur de plateau
+   * occupée par tout le matériel (surface au sol effective divisée par la
+   * largeur du plateau de ce type). */
+  floorLengthM: number;
   /** Articles qui ne tiennent pas dans ce type de camion. */
   blockedItems: string[];
 }
@@ -287,6 +291,13 @@ export function computeChargement(items: ChargementItem[], presets: Preset[]): C
     const trucksByWeight = Math.max(1, Math.ceil(totalWeightKg / spec.payloadKg));
     const trucksByVolume = Math.max(1, Math.ceil(totalVolumeM3 / volumeM3));
     const trucks = Math.max(trucksByWeight, trucksByVolume);
+    // Surface au sol effective pour ce type de camion (les articles
+    // empilables comptent pour leur surface divisée par les couches qui
+    // tiennent en hauteur dans son plateau), puis longueur de plancher.
+    const floorAreaM2 = valid.reduce(
+      (s, it) => s + (itemFootprintM2(it) / stackLayers(it, spec)) * it.qty,
+      0,
+    );
     options.push({
       key,
       name: preset.profile.name,
@@ -298,6 +309,7 @@ export function computeChargement(items: ChargementItem[], presets: Preset[]): C
       trucksByVolume,
       fillWeightPct: Math.min(100, Math.round((totalWeightKg / (trucks * spec.payloadKg)) * 100)),
       fillVolumePct: Math.min(100, Math.round((totalVolumeM3 / (trucks * volumeM3)) * 100)),
+      floorLengthM: floorLengthM(floorAreaM2, spec),
       blockedItems,
     });
   }
