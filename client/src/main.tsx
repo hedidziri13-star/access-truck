@@ -5,6 +5,18 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import "./theme.css";
 
+// Hors-ligne : le service worker met en cache l'enveloppe de l'appli et
+// les tuiles de carte déjà visitées, pour que le trajet enregistré reste
+// consultable sans réseau. Échec silencieux si le navigateur ne le
+// supporte pas ou si le fichier n'est pas servi (l'appli marche pareil).
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js").catch(() => {
+      // Pas de hors-ligne, mais l'appli reste utilisable en ligne.
+    });
+  });
+}
+
 const rootEl = document.querySelector<HTMLElement>("[data-generated-space-root]");
 if (!rootEl) {
   throw new Error("missing generated space root element");

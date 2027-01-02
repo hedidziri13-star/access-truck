@@ -5,12 +5,14 @@
 // assets reprend celui du SDK pour que les URLs servies par le serveur
 // (server/src/index.ts) correspondent.
 
-import { readFile, rm } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { copyFile, readFile, rm } from "node:fs/promises";
 import { basename, join } from "node:path";
 import tailwindPlugin from "bun-plugin-tailwind";
 
 const ENTRY = "./client/index.html";
 const OUTDIR = "./client/dist";
+const PUBLIC = "./client/public";
 
 await rm(OUTDIR, { force: true, recursive: true });
 
@@ -58,4 +60,37 @@ for (const output of result.outputs) {
 
 // Le HTML d'entrée est copié tel quel par Bun.build : vérifier qu'il est bien là.
 await readFile(join(OUTDIR, "index.html"), "utf8");
+
+// Fichiers publics (hors-ligne / PWA) : manifeste, icône et service worker.
+// La version du service worker est une empreinte du contenu construit :
+// chaque nouveau build invalide l'ancien cache de l'appli, qui est
+// supprimé à l'activation du nouveau service worker.
+const appVersion = createHash("sha256")
+  .update(result.outputs.map((o) => basename(o.path)).join("\n"))
+  .digest("hex")
+  .slice(0, 12);
+const sw = await readFile(join(PUBLIC, "sw.js"), "utf8");
+if (!sw.includes("__APP_VERSION__")) {
+  throw new Error("service worker : le marqueur __APP_VERSION__ est absent.");
+}
+await Bun.write(join(OUTDIR, "sw.js"), sw.split("__APP_VERSION__").join(appVersion));
+await copyFile(join(PUBLIC, "manifest.webmanifest"), join(OUTDIR, "manifest.webmanifest"));
+await copyFile(join(PUBLIC, "icon.svg"), join(OUTDIR, "icon.svg"));
+console.log(`Service worker version ${appVersion} copié dans ${OUTDIR}`);
+
+// Les liens vers le manifeste et l'icône sont injectés ici, pas dans
+// client/index.html : Bun.build essaierait de les résoudre comme des
+// assets à empaqueter et échouerait (ils vivent dans client/public).
+const distIndexPath = join(OUTDIR, "index.html");
+const distIndex = await readFile(distIndexPath, "utf8");
+if (!distIndex.includes("manifest.webmanifest")) {
+  await Bun.write(
+    distIndexPath,
+    distIndex.replace(
+      "</head>",
+      '    <link rel="manifest" href="/manifest.webmanifest" />\n    <link rel="apple-touch-icon" href="/icon.svg" />\n  </head>',
+    ),
+  );
+}
+
 console.log(`Client construit dans ${OUTDIR}`);
