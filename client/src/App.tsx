@@ -88,12 +88,12 @@ type Screen =
   | "aide";
 
 const FALLBACK_PRESETS: Preset[] = [
-  { key: "44", profile: { name: "Semi-remorque 44 t", weight: 44, height: 4, width: 2.55, length: 16.5, axle: 11.5, axles: 5, hazmat: true, adrClass: "3", product: "GNR" } },
-  { key: "32", profile: { name: "Camion 32 t", weight: 32, height: 3.8, width: 2.55, length: 12, axle: 11.5, axles: 4, hazmat: true, adrClass: "3", product: "GNR" } },
-  { key: "26", profile: { name: "Porteur 26 t (3 essieux)", weight: 26, height: 3.6, width: 2.55, length: 10, axle: 11.5, axles: 3, hazmat: true, adrClass: "3", product: "GNR" } },
-  { key: "19", profile: { name: "Porteur 19 t (2 essieux)", weight: 19, height: 3.4, width: 2.55, length: 8.5, axle: 10, axles: 2, hazmat: true, adrClass: "3", product: "GNR" } },
-  { key: "12", profile: { name: "Porteur 12 t", weight: 12, height: 3.2, width: 2.5, length: 7.5, axle: 8, axles: 2, hazmat: true, adrClass: "3", product: "GNR" } },
-  { key: "7.5", profile: { name: "Petit porteur 7,5 t", weight: 7.5, height: 3, width: 2.3, length: 6.5, axle: 6, axles: 2, hazmat: true, adrClass: "3", product: "GNR" } },
+  { key: "44", profile: { name: "Semi-remorque 44 t", weight: 44, height: 4, width: 2.55, length: 16.5, axle: 11.5, axles: 5, hazmat: false, adrClass: "3", product: "" } },
+  { key: "32", profile: { name: "Camion 32 t", weight: 32, height: 3.8, width: 2.55, length: 12, axle: 11.5, axles: 4, hazmat: false, adrClass: "3", product: "" } },
+  { key: "26", profile: { name: "Porteur 26 t (3 essieux)", weight: 26, height: 3.6, width: 2.55, length: 10, axle: 11.5, axles: 3, hazmat: false, adrClass: "3", product: "" } },
+  { key: "19", profile: { name: "Porteur 19 t (2 essieux)", weight: 19, height: 3.4, width: 2.55, length: 8.5, axle: 10, axles: 2, hazmat: false, adrClass: "3", product: "" } },
+  { key: "12", profile: { name: "Porteur 12 t", weight: 12, height: 3.2, width: 2.5, length: 7.5, axle: 8, axles: 2, hazmat: false, adrClass: "3", product: "" } },
+  { key: "7.5", profile: { name: "Petit porteur 7,5 t", weight: 7.5, height: 3, width: 2.3, length: 6.5, axle: 6, axles: 2, hazmat: false, adrClass: "3", product: "" } },
   { key: "3.5", profile: { name: "Fourgon 3,5 t", weight: 3.5, height: 2.7, width: 2.05, length: 5.9, axle: 2.5, axles: 2, hazmat: false, adrClass: "3", product: "" } },
   { key: "vl", profile: { name: "Véhicule léger (voiture)", weight: 1.5, height: 1.9, width: 1.9, length: 4.5, axle: 1, axles: 2, hazmat: false, adrClass: "3", product: "", auto: true } },
 ];
@@ -2542,7 +2542,7 @@ function HelpScreen() {
   const sections: [string, string][] = [
     [
       "Itinéraire",
-      "Choisis le véhicule (Camion 32 t par défaut, Semi-remorque 44 t, ou un autre porteur) et ce que tu transportes : « Pas de matières dangereuses » ou l'une des 9 classes ADR (classe 3 GNR par défaut, batteries au lithium en classe 9, corrosifs en classe 8…). Les interdictions et restrictions de tunnels signalées s'adaptent à la classe choisie, dans l'itinéraire comme par camion en Tournée. Puis tape le départ et la destination : les suggestions apparaissent pendant la frappe, avec la ville et le code postal. Tu peux aussi dicter l'adresse au micro, ou saisir des coordonnées GPS (43,4601 / 5,2476 ou 43°27'36\"N 5°14'51\"E). Le calcul démarre tout seul quand tout est choisi. « Ajouter une étape » donne la multi-destination, dans l'ordre que tu donnes, avec distance, temps et accès vérifiés à chaque arrêt.",
+      "Choisis le véhicule (Camion 32 t par défaut, Semi-remorque 44 t, ou un autre porteur) et ce que tu transportes : « Pas de matières dangereuses » (par défaut) ou l'une des 9 classes ADR (classe 3 : GNR, classe 9 : batteries au lithium, classe 8 : corrosifs…). Les interdictions et restrictions de tunnels signalées s'adaptent à la classe choisie, dans l'itinéraire comme par camion en Tournée. Puis tape le départ et la destination : les suggestions apparaissent pendant la frappe, avec la ville et le code postal. Tu peux aussi dicter l'adresse au micro, ou saisir des coordonnées GPS (43,4601 / 5,2476 ou 43°27'36\"N 5°14'51\"E). Le calcul démarre tout seul quand tout est choisi. « Ajouter une étape » donne la multi-destination, dans l'ordre que tu donnes, avec distance, temps et accès vérifiés à chaque arrêt.",
     ],
     [
       "Les verdicts d'accès",

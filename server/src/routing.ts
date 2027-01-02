@@ -49,12 +49,12 @@ export const CASCADE_VEHICLES: CascadeVehicle[] = [
 ];
 
 export const VEHICLE_PRESETS: Record<string, VehicleProfile> = {
-  "44": { name: "Semi-remorque 44 t", weight: 44, height: 4, width: 2.55, length: 16.5, axle: 11.5, axles: 5, hazmat: true, adrClass: "3", product: "GNR" },
-  "32": { name: "Camion 32 t", weight: 32, height: 3.8, width: 2.55, length: 12, axle: 11.5, axles: 4, hazmat: true, adrClass: "3", product: "GNR" },
-  "26": { name: "Porteur 26 t (3 essieux)", weight: 26, height: 3.6, width: 2.55, length: 10, axle: 11.5, axles: 3, hazmat: true, adrClass: "3", product: "GNR" },
-  "19": { name: "Porteur 19 t (2 essieux)", weight: 19, height: 3.4, width: 2.55, length: 8.5, axle: 10, axles: 2, hazmat: true, adrClass: "3", product: "GNR" },
-  "12": { name: "Porteur 12 t", weight: 12, height: 3.2, width: 2.5, length: 7.5, axle: 8, axles: 2, hazmat: true, adrClass: "3", product: "GNR" },
-  "7.5": { name: "Petit porteur 7,5 t", weight: 7.5, height: 3, width: 2.3, length: 6.5, axle: 6, axles: 2, hazmat: true, adrClass: "3", product: "GNR" },
+  "44": { name: "Semi-remorque 44 t", weight: 44, height: 4, width: 2.55, length: 16.5, axle: 11.5, axles: 5, hazmat: false, adrClass: "3", product: "" },
+  "32": { name: "Camion 32 t", weight: 32, height: 3.8, width: 2.55, length: 12, axle: 11.5, axles: 4, hazmat: false, adrClass: "3", product: "" },
+  "26": { name: "Porteur 26 t (3 essieux)", weight: 26, height: 3.6, width: 2.55, length: 10, axle: 11.5, axles: 3, hazmat: false, adrClass: "3", product: "" },
+  "19": { name: "Porteur 19 t (2 essieux)", weight: 19, height: 3.4, width: 2.55, length: 8.5, axle: 10, axles: 2, hazmat: false, adrClass: "3", product: "" },
+  "12": { name: "Porteur 12 t", weight: 12, height: 3.2, width: 2.5, length: 7.5, axle: 8, axles: 2, hazmat: false, adrClass: "3", product: "" },
+  "7.5": { name: "Petit porteur 7,5 t", weight: 7.5, height: 3, width: 2.3, length: 6.5, axle: 6, axles: 2, hazmat: false, adrClass: "3", product: "" },
   "3.5": { name: "Fourgon 3,5 t", weight: 3.5, height: 2.7, width: 2.05, length: 5.9, axle: 2.5, axles: 2, hazmat: false, adrClass: "3", product: "" },
   vl: { name: "Véhicule léger (voiture)", weight: 1.5, height: 1.9, width: 1.9, length: 4.5, axle: 1, axles: 2, hazmat: false, adrClass: "3", product: "", auto: true },
 };
