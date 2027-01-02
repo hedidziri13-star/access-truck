@@ -1364,7 +1364,7 @@ async function fetchOsmRestrictions(
 // ---------- aires de repos et stations-service le long du trajet ----------
 
 const STOPS_MAX = 12;
-const STOPS_RADIUS_M = 1000;
+const STOPS_RADIUS_M = 500;
 /** Temps maximum accordé à la recherche des aires : au-delà, le trajet
  * s'affiche sans elles — ce sont un bonus, pas un blocage. */
 const STOPS_TIMEOUT_MS = 15000;
@@ -1407,17 +1407,20 @@ export function routeStopsFromElements(points: Pt[], elements: OsmElement[]): Ro
   }
   // Déduplication : une même station peut exister à la fois comme nœud
   // et comme chemin (même nom, à moins de 300 m) — on garde la plus
-  // proche du trajet. Deux aires de sens opposés sur autoroute portent
-  // souvent le même nom : une seule ligne suffit pour s'arrêter.
+  // proche du trajet. Une aire d'autoroute est souvent découpée en
+  // plusieurs objets (sens aller, sens retour, aire elle-même, avec des
+  // noms différents) : pour les aires, on ne garde qu'une ligne par
+  // endroit (moins de 400 m), sinon la liste est noyée par un seul
+  // endroit. Pour les stations, deux enseignes différentes à 300 m
+  // restent deux choix distincts : on ne fusionne que les mêmes noms.
   stops.sort((a, b) => a.distM - b.distM);
   const kept: RouteStop[] = [];
   for (const s of stops) {
-    const dup = kept.some(
-      (k) =>
-        k.type === s.type &&
-        distMeters([k.lat, k.lng], [s.lat, s.lng]) <= 300 &&
-        k.name === s.name,
-    );
+    const dup = kept.some((k) => {
+      if (k.type !== s.type) return false;
+      if (distMeters([k.lat, k.lng], [s.lat, s.lng]) > (s.type === "rest_area" ? 400 : 300)) return false;
+      return s.type === "rest_area" || k.name === s.name;
+    });
     if (!dup) kept.push(s);
   }
   kept.sort((a, b) => a.cumKm - b.cumKm || a.distM - b.distM);
