@@ -291,6 +291,7 @@ export function App() {
         ) : !user && !publicScreen ? (
           <AuthScreen
             hasAnyAccount={!!me.data?.hasAnyAccount}
+            emailConfigured={settingsQuery.data?.emailConfigured ?? false}
             isSpaceOwner={isSpaceOwner}
             onSession={setSession}
             goAdmin={() => setScreen("admin")}
@@ -307,6 +308,7 @@ export function App() {
         ) : !user ? (
           <AuthScreen
             hasAnyAccount={!!me.data?.hasAnyAccount}
+            emailConfigured={settingsQuery.data?.emailConfigured ?? false}
             isSpaceOwner={isSpaceOwner}
             onSession={setSession}
             goAdmin={() => setScreen("admin")}
@@ -375,12 +377,14 @@ export function App() {
 
 function AuthScreen({
   hasAnyAccount,
+  emailConfigured,
   isSpaceOwner,
   onSession,
   goAdmin,
   goPublic,
 }: {
   hasAnyAccount: boolean;
+  emailConfigured: boolean;
   isSpaceOwner: boolean;
   onSession: (token: string) => void;
   goAdmin: () => void;
@@ -558,12 +562,12 @@ function AuthScreen({
               </label>
               <button type="submit" disabled={requestReset.isPending} className={navyBtn + " w-full"}>
                 {requestReset.isPending ? <span className="spinner" aria-hidden /> : null}
-                Demander un code de réinitialisation
+                {emailConfigured ? "Envoyer mon code par e-mail" : "Demander un code de réinitialisation"}
               </button>
               <p className="text-sm text-[var(--dim)]">
-                En phase de test, l'appli n'envoie pas encore de mail automatique : le propriétaire
-                voit ta demande dans son tableau de bord et te transmet un code. Saisis-le ensuite
-                ci-dessous pour retaper ton mot de passe.
+                {emailConfigured
+                  ? "Tu vas recevoir un code à 8 chiffres par e-mail (valable 2 h, 5 essais maximum). Vérifie aussi tes spams. Saisis-le ensuite ci-dessous avec ton nouveau mot de passe."
+                  : "En phase de test, l'appli n'envoie pas encore de mail automatique : le propriétaire voit ta demande dans son tableau de bord et te transmet un code. Saisis-le ensuite ci-dessous pour retaper ton mot de passe."}
               </p>
             </form>
             <form
@@ -2539,8 +2543,9 @@ function AdminScreen({ token }: { token: string }) {
             </ul>
           )}
           <p className="mt-3 text-sm text-[var(--dim)]">
-            En phase de test, il n'y a pas d'envoi de mail automatique : tu transmets le code à la
-            personne, elle le saisit dans « Mot de passe oublié » avec son nouveau mot de passe.
+            {data.emailConfigured
+              ? "Envoi d'e-mail automatique activé : le code part directement par e-mail à la personne (valable 2 h). Si elle ne le reçoit pas, tu peux toujours générer un code ici et le lui transmettre."
+              : "Envoi d'e-mail non configuré : tu transmets le code à la personne, elle le saisit dans « Mot de passe oublié » avec son nouveau mot de passe."}
           </p>
         </section>
       </div>
@@ -2738,7 +2743,7 @@ function HelpScreen() {
     ],
     [
       "Compte et mot de passe oublié",
-      "L'inscription est libre : chacun crée son compte. Sur la page de connexion, le lien « Mot de passe oublié » permet de demander un code de réinitialisation ; en phase de test, le propriétaire te transmet ce code, puis tu saisis ton nouveau mot de passe. Le propriétaire voit les inscrits et les connexions dans son tableau de bord et peut bloquer ou supprimer un compte.",
+      "L'inscription est libre : chacun crée son compte. Sur la page de connexion, le lien « Mot de passe oublié » envoie un code de réinitialisation par e-mail (valable 2 h, 5 essais maximum) ; si l'envoi d'e-mail n'est pas configuré, le propriétaire te transmet le code, puis tu saisis ton nouveau mot de passe. Le propriétaire voit les inscrits et les connexions dans son tableau de bord et peut bloquer ou supprimer un compte.",
     ],
     [
       "Limites à connaître",

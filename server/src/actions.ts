@@ -6,6 +6,7 @@
 import { defineAction, isOwnerEmail, z, type ActionsModule, type Ctx } from "./sdk";
 import { asc, desc, eq } from "drizzle-orm";
 import * as schema from "./schema";
+import { isEmailConfigured, sendResetCodeEmail } from "./email";
 import {
   computeRoute as computeRouteEngine,
   searchPlaces as searchPlacesEngine,
@@ -44,6 +45,17 @@ async function hashPassword(password: string, salt: string): Promise<string> {
   );
   return toHex(bits);
 }
+
+/** Code de réinitialisation à 8 chiffres, valable 2 h, 5 essais maximum. */
+function generateResetCode(): string {
+  const arr = new Uint32Array(1);
+  crypto.getRandomValues(arr);
+  return String(10000000 + ((arr[0] ?? 0) % 90000000));
+}
+
+const RESET_CODE_TTL_MS = 2 * 3600 * 1000;
+/** Délai minimum entre deux envois de code pour le même compte (anti-spam). */
+const RESET_REQUEST_THROTTLE_MS = 5 * 60 * 1000;
 
 type UserRow = typeof schema.users.$inferSelect;
 
@@ -407,23 +419,49 @@ export const Actions = {
   }),
 
   requestReset: defineAction({
-    description: "Enregistre une demande « Mot de passe oublié » ; le propriétaire transmet ensuite un code de réinitialisation.",
+    description:
+      "Demande « Mot de passe oublié » : si l'envoi d'e-mail est configuré, un code à 8 chiffres (valable 2 h, 5 essais) part directement par e-mail ; sinon le propriétaire transmet le code (secours conservé). La réponse ne révèle jamais si le compte existe.",
     request: z.object({ email: emailField }),
-    response: z.object({ ok: z.boolean(), message: z.string() }),
+    response: z.object({ ok: z.boolean(), message: z.string(), emailConfigured: z.boolean() }),
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
+      const emailConfigured = isEmailConfigured();
+      const message = emailConfigured
+        ? "Si un compte existe avec cette adresse, tu vas recevoir un code de réinitialisation par e-mail (valable 2 h). Vérifie aussi tes spams, puis saisis le code ci-dessous avec ton nouveau mot de passe. Si tu ne reçois rien, contacte le propriétaire."
+        : "Si un compte existe avec cette adresse, ta demande est enregistrée. Le propriétaire te transmettra un code de réinitialisation ; saisis-le ci-dessous avec ton nouveau mot de passe.";
       const rows = await db.select().from(schema.users).where(eq(schema.users.email, args.email)).limit(1);
       const user = rows[0];
-      if (user) {
-        await db.insert(schema.resetCodes).values({ userId: user.id });
-        await db.insert(schema.loginEvents).values({ userId: user.id, kind: "reset_request" });
-        ctx.invalidateQueries();
+      if (!user) return { ok: true, message, emailConfigured };
+      // Anti-spam : une seule demande (et un seul e-mail) toutes les 5 minutes par compte.
+      const latest = await db
+        .select()
+        .from(schema.resetCodes)
+        .where(eq(schema.resetCodes.userId, user.id))
+        .orderBy(desc(schema.resetCodes.id))
+        .limit(1);
+      if (latest[0] && latest[0].requestedAt.getTime() > Date.now() - RESET_REQUEST_THROTTLE_MS) {
+        return { ok: true, message, emailConfigured };
       }
-      return {
-        ok: true,
-        message:
-          "Si un compte existe avec cette adresse, ta demande est enregistrée. Le propriétaire te transmettra un code de réinitialisation ; saisis-le ci-dessous avec ton nouveau mot de passe.",
-      };
+      const inserted = await db
+        .insert(schema.resetCodes)
+        .values({ userId: user.id })
+        .returning({ id: schema.resetCodes.id });
+      const resetId = inserted[0]?.id;
+      await db.insert(schema.loginEvents).values({ userId: user.id, kind: "reset_request" });
+      ctx.invalidateQueries();
+      if (emailConfigured && resetId !== undefined) {
+        const code = generateResetCode();
+        await db
+          .update(schema.resetCodes)
+          .set({ codeHash: await sha256(code), attempts: 0, expiresAt: new Date(Date.now() + RESET_CODE_TTL_MS) })
+          .where(eq(schema.resetCodes.id, resetId));
+        // Échec d'envoi (clé invalide, quota dépassé, réseau) : la demande
+        // reste enregistrée et le propriétaire peut toujours générer et
+        // transmettre un code depuis son tableau de bord.
+        const sent = await sendResetCodeEmail(user.email, code);
+        if (!sent.ok) console.error(`[requestReset] e-mail non envoyé à ${user.email} : ${sent.error || "?"}`);
+      }
+      return { ok: true, message, emailConfigured };
     },
   }),
 
@@ -502,6 +540,7 @@ export const Actions = {
         }),
       ),
       settings: z.object({ companyName: z.string(), contactEmail: z.string(), legalText: z.string() }),
+      emailConfigured: z.boolean(),
     }),
     async handler(ctx, args) {
       await requireAdmin(ctx, args.token);
@@ -554,6 +593,7 @@ export const Actions = {
           contactEmail: settings.contactEmail || "",
           legalText: settings.legalText || "",
         },
+        emailConfigured: isEmailConfigured(),
       };
     },
   }),
@@ -612,10 +652,10 @@ export const Actions = {
       const users = await db.select().from(schema.users).where(eq(schema.users.id, reset.userId)).limit(1);
       const user = users[0];
       if (!user) throw new Error("Compte introuvable.");
-      const code = String(Math.floor(10000000 + Math.random() * 90000000));
+      const code = generateResetCode();
       await db
         .update(schema.resetCodes)
-        .set({ codeHash: await sha256(code), attempts: 0, expiresAt: new Date(Date.now() + 2 * 3600 * 1000) })
+        .set({ codeHash: await sha256(code), attempts: 0, expiresAt: new Date(Date.now() + RESET_CODE_TTL_MS) })
         .where(eq(schema.resetCodes.id, reset.id));
       ctx.invalidateQueries();
       return { code, email: user.email };
@@ -665,13 +705,14 @@ export const Actions = {
   getSettings: defineAction({
     description: "Mentions légales, nom d'entreprise et e-mail de contact affichés dans l'appli.",
     request: z.object({}),
-    response: z.object({ companyName: z.string(), contactEmail: z.string(), legalText: z.string() }),
+    response: z.object({ companyName: z.string(), contactEmail: z.string(), legalText: z.string(), emailConfigured: z.boolean() }),
     async handler(ctx) {
       const settings = await loadSettings(ctx);
       return {
         companyName: settings.companyName || "",
         contactEmail: settings.contactEmail || "",
         legalText: settings.legalText || "",
+        emailConfigured: isEmailConfigured(),
       };
     },
   }),
