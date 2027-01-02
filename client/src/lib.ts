@@ -369,6 +369,71 @@ export function routeSheetText(input: {
   return lines.join("\n");
 }
 
+// ---------- export GPX de l'itinéraire ----------
+
+/** Points de l'itinéraire, tronçon par tronçon : [lat, lng].
+ * C'est la géométrie calculée (échantillonnée, ~60 m entre points) :
+ * sans elle, pas de tracé à exporter. */
+export function routePoints(result: RouteResult): [number, number][] {
+  return result.legs.flatMap((l) => l.points);
+}
+
+/** Nom de fichier sûr pour le GPX, à partir d'un libellé,
+ * ex. « camion-3-karim-access-truck.gpx ». */
+export function gpxFilename(label: string): string {
+  const slug = label
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 60);
+  return (slug || "itineraire") + "-access-truck.gpx";
+}
+
+function escapeXml(s: string): string {
+  return s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+/** XML GPX 1.1 standard : une trace, un point par coordonnée
+ * de la géométrie de l'itinéraire, sans fioritures. */
+export function buildGpx(name: string, points: [number, number][]): string {
+  const lines = [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<gpx version="1.1" creator="Access Truck" xmlns="http://www.topografix.com/GPX/1/1">',
+    "  <trk>",
+    "    <name>" + escapeXml(name) + "</name>",
+    "    <trkseg>",
+  ];
+  for (const [lat, lon] of points) {
+    lines.push('      <trkpt lat="' + lat.toFixed(6) + '" lon="' + lon.toFixed(6) + '"/>');
+  }
+  lines.push("    </trkseg>", "  </trk>", "</gpx>");
+  return lines.join("\n") + "\n";
+}
+
+/** Télécharge l'itinéraire en fichier .gpx. Renvoie false (et ne fait
+ * rien) quand la géométrie est absente : le bouton doit alors être
+ * désactivé. */
+export function downloadGpx(result: RouteResult, name: string): boolean {
+  const points = routePoints(result);
+  if (points.length < 2) return false;
+  const blob = new Blob([buildGpx(name, points)], {
+    type: "application/gpx+xml;charset=utf-8",
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = gpxFilename(name);
+  a.click();
+  URL.revokeObjectURL(url);
+  return true;
+}
+
 export const VERDICT_STYLE: Record<
   RouteResult["verdict"],
   { bg: string; fg: string; label: string }
