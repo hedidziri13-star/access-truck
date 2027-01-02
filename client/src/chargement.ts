@@ -150,6 +150,19 @@ export function fmtKg(kg: number): string {
   return Math.round(kg) + " kg";
 }
 
+/** Capacité de levage minimum de grue pour un article, en tonnes : son
+ *  poids arrondi au-dessus à 0,1 t, jamais moins de 0,1 t. Une grue lève
+ *  les articles un par un : c'est le poids unitaire qui compte, pas le
+ *  poids total du chargement. */
+export function minCraneT(weightKg: number): number {
+  return Math.max(0.1, Math.ceil(weightKg / 100) / 10);
+}
+
+/** « Grue : 0,8 t min. » pour un article de 800 kg. */
+export function fmtCraneT(weightKg: number): string {
+  return "Grue : " + fmtT(minCraneT(weightKg)) + " min.";
+}
+
 export function fmtM3(m3: number): string {
   return fmtNum(m3, m3 < 10 ? 1 : 0) + " m³";
 }
@@ -218,6 +231,9 @@ export interface ChargementResult {
    * (somme du plancher occupé dans chaque camion de la recommandation). */
   totalFloorM: number;
   unitCount: number;
+  /** Article le plus lourd (poids unitaire) : c'est lui qui fixe la
+   *  capacité minimum de grue pour le chargement. */
+  heaviestUnit: { name: string; weightKg: number } | null;
   /** Articles qui ne tiennent dans aucun camion de la flotte. */
   oversized: { name: string; reason: string }[];
   options: ChargementOption[];
@@ -237,12 +253,17 @@ export function computeChargement(items: ChargementItem[], presets: Preset[]): C
   const totalWeightKg = valid.reduce((s, it) => s + it.weightKg * it.qty, 0);
   const totalVolumeM3 = valid.reduce((s, it) => s + itemVolumeM3(it) * it.qty, 0);
   const unitCount = valid.reduce((s, it) => s + it.qty, 0);
+  const heaviestUnit = valid.reduce<{ name: string; weightKg: number } | null>(
+    (m, it) => (m === null || it.weightKg > m.weightKg ? { name: it.name, weightKg: it.weightKg } : m),
+    null,
+  );
 
   const empty: ChargementResult = {
     totalWeightKg,
     totalVolumeM3,
     totalFloorM: 0,
     unitCount,
+    heaviestUnit,
     oversized: [],
     options: [],
     best: null,
@@ -409,5 +430,5 @@ export function computeChargement(items: ChargementItem[], presets: Preset[]): C
     ? loads.reduce((s, l) => s + l.floorLengthM, 0)
     : valid.reduce((s, it) => s + itemFootprintM2(it), 0) / 2.48;
 
-  return { totalWeightKg, totalVolumeM3, totalFloorM, unitCount, oversized, options, best, loads, extraTrucks };
+  return { totalWeightKg, totalVolumeM3, totalFloorM, unitCount, heaviestUnit, oversized, options, best, loads, extraTrucks };
 }

@@ -35,6 +35,7 @@ import { DrivingMode } from "./driving";
 import {
   computeChargement,
   fmtBed,
+  fmtCraneT,
   fmtFloorM,
   fmtItemDims,
   fmtKg,
@@ -49,6 +50,7 @@ import {
   downloadGpx,
   fmtDateTime,
   fmtDist,
+  fmtNum,
   fmtT,
   fmtTime,
   profileSpecs,
@@ -1736,6 +1738,9 @@ function ChargementScreen({ presets, onFaireItineraire }: { presets: Preset[]; o
   // tournée) avec le camion.
   const [hazmat, setHazmat] = useState(false);
   const [adrClass, setAdrClass] = useState("3");
+  // Portée du levage, en mètres, pour tout le chargement : distance
+  // horizontale entre la grue et la marchandise (optionnel).
+  const [reachM, setReachM] = useState("");
   const [formError, setFormError] = useState("");
   const idRef = useRef(0);
 
@@ -1783,6 +1788,8 @@ function ChargementScreen({ presets, onFaireItineraire }: { presets: Preset[]; o
       : 0;
 
   const parseNum = (raw: string): number => Number(raw.replace(",", ".").trim());
+  // Portée renseignée et positive : sinon, pas de longueur de bras affichée.
+  const reach = parseNum(reachM);
 
   const addItem = () => {
     const w = parseNum(weightKg);
@@ -1834,7 +1841,7 @@ function ChargementScreen({ presets, onFaireItineraire }: { presets: Preset[]; o
       <h1 className="font-display text-4xl font-bold uppercase tracking-wide">Matériel à transporter</h1>
       <p className="mt-1 text-[var(--dim)]">
         Saisis ton matériel avec le poids et les dimensions : l'appli estime combien de camions il
-        faut et de quel type.
+        faut et de quel type, et la grue nécessaire pour le charger et le décharger.
       </p>
 
       <section aria-label="Ajouter du matériel" className="mt-5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
@@ -1954,6 +1961,20 @@ function ChargementScreen({ presets, onFaireItineraire }: { presets: Preset[]; o
             </p>
           </>
         )}
+        <label className="mt-3 block max-w-xs text-sm font-semibold">
+          Portée du levage (m) — optionnel
+          <input
+            className={inputCls + " mt-1"}
+            value={reachM}
+            inputMode="decimal"
+            placeholder="8"
+            onChange={(e) => setReachM(e.target.value)}
+          />
+        </label>
+        <p className="mt-1 text-sm text-[var(--dim)]">
+          Distance horizontale entre la grue et la marchandise, pour tout le chargement : elle
+          donne la longueur de bras minimum dans la recommandation.
+        </p>
         {formError && <p className="mt-2 text-sm font-semibold text-[var(--danger)]">{formError}</p>}
         <div className="mt-4 flex flex-wrap gap-2">
           <button type="button" onClick={addItem} className={primaryBtn}>
@@ -1991,7 +2012,7 @@ function ChargementScreen({ presets, onFaireItineraire }: { presets: Preset[]; o
                   </p>
                   <p className="text-sm text-[var(--dim)]">
                     {fmtKg(it.weightKg)} par article · {fmtItemDims(it)} ·{" "}
-                    {fmtM3(itemVolumeM3(it))} par article
+                    {fmtM3(itemVolumeM3(it))} par article · {fmtCraneT(it.weightKg)}
                   </p>
                 </div>
                 <button
@@ -2069,6 +2090,20 @@ function ChargementScreen({ presets, onFaireItineraire }: { presets: Preset[]; o
             <p className="mt-2 text-sm text-white/80">
               Avec ton Camion 32 t : {preset32.trucks} camion{preset32.trucks > 1 ? "s" : ""} (
               {preset32.fillWeightPct} % du poids, {preset32.fillVolumePct} % du volume).
+            </p>
+          )}
+          {result.heaviestUnit && (
+            <p className="mt-2 text-sm font-semibold text-white">
+              {fmtCraneT(result.heaviestUnit.weightKg)} pour l'article le plus lourd (
+              {result.heaviestUnit.name}, {fmtKg(result.heaviestUnit.weightKg)}) : la grue lève
+              les articles un par un.
+            </p>
+          )}
+          {reach > 0 && (
+            <p className="mt-2 text-sm text-white/80">
+              Portée du levage : {fmtNum(reach, reach % 1 ? 1 : 0)} m — longueur de bras minimum{" "}
+              {fmtNum(reach, reach % 1 ? 1 : 0)} m. La hauteur du levage s'ajoute à la portée, et
+              le poids des élingues et des accessoires n'est pas compté dans la capacité minimum.
             </p>
           )}
           {hazmat && (
@@ -2202,6 +2237,7 @@ function ChargementScreen({ presets, onFaireItineraire }: { presets: Preset[]; o
           <li>Le détail par camion remplit les plus gros articles d'abord. Un article non empilable réserve toute la hauteur utile au-dessus de lui : le remplissage peut alors demander un camion de plus que le calcul poids / volume, et c'est indiqué.</li>
           <li>Mètre plancher (MPL) : la longueur de plateau occupée au sol (surface au sol totale divisée par la largeur du plateau ; 1 mètre plancher = 1 m de plateau sur toute sa largeur). Les articles empilables comptent pour leur surface divisée par le nombre de couches qui tiennent en hauteur. Le détail par camion indique le plancher occupé sur la longueur du plateau : ça dit si ça tient au sol. Le MPL total affiché entre le poids total et le volume total est la somme du plancher occupé dans tous les camions de la recommandation ; le tableau « Par type de camion » indique le même total pour chaque type de camion.</li>
           <li>Matière dangereuse (ADR) : coche la case si ton chargement est une matière dangereuse, puis choisis sa classe (3 GNR par défaut ; les 9 classes sont proposées : gaz, liquides inflammables, corrosifs, radioactifs…). Elle est transmise à l'itinéraire et à la tournée avec le camion, quel que soit son type (même un fourgon) : l'itinéraire évite les interdictions matières dangereuses et adapte les alertes de tunnels à cette classe. Décochée, aucune restriction ADR n'est appliquée.</li>
+          <li>Grue : la capacité minimum dépend du poids de l'article le plus lourd (poids unitaire arrondi au-dessus à 0,1 t, jamais moins de 0,1 t — la grue lève les articles un par un, pas tout le chargement d'un coup) ; la longueur de bras minimum dépend de la portée et de la hauteur du levage. Une grue qui lève 10 t à 3 m ne lève plus que 2 t à 15 m environ : plus le bras est long, moins elle lève. La hauteur du levage s'ajoute à la portée, et le poids des élingues et des accessoires n'est pas compté dans la capacité minimum.</li>
           <li>Charges utiles et plateaux : valeurs standard françaises (semi-remorque 44 t : 29 t utiles, plateau 13,6 × 2,48 × 2,7 m ; camion 32 t : 19 t utiles, plateau 7,6 × 2,48 × 2,6 m). Le poids et les dimensions exacts de ton véhicule peuvent différer : vérifie avant de charger.</li>
           <li>Estimation seulement : l'arrimage, le centrage des charges et la signalisation sur place font foi.</li>
         </ul>
