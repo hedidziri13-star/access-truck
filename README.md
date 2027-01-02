@@ -36,8 +36,51 @@ bun run start     # http://localhost:3000
 
 Variables (voir `.env.example`) : `PORT` (3000 par défaut),
 `DATABASE_PATH` (`./data/app.db` par défaut), `OWNER_EMAIL`,
-`NODE_ENV=production`. Aucune clé API nécessaire (data.geopf.fr, Valhalla,
+`NODE_ENV=production`, et pour l'envoi d'e-mail `RESEND_API_KEY` +
+`EMAIL_FROM` (voir « Mot de passe oublié par e-mail » ci-dessous).
+Aucune clé API nécessaire (data.geopf.fr, Valhalla,
 Overpass, Nominatim, data.gouv.fr sont publics et sans clé).
+
+## Mot de passe oublié par e-mail
+
+Quand un utilisateur clique « Mot de passe oublié », il reçoit un code à
+8 chiffres par e-mail (valable 2 h, 5 essais maximum, un seul envoi toutes
+les 5 minutes par compte), puis saisit ce code avec son nouveau mot de
+passe. La réponse ne révèle jamais si le compte existe.
+
+L'envoi passe par **Resend** (offre gratuite vérifiée le 2 janvier 2027 :
+**3 000 e-mails/mois, 100/jour maximum, 3 domaines vérifiés, sans carte
+bancaire**). Sans configuration, rien ne casse : le propriétaire transmet
+le code comme avant, depuis son tableau de bord (« Générer un code »).
+
+Ce que le propriétaire doit faire (une fois) :
+
+1. Créer un compte gratuit sur **resend.com** (e-mail + mot de passe,
+   aucune carte bancaire demandée).
+2. Dans Resend → **Domains** → **Add Domain**, ajouter un domaine dont il
+   possède le DNS (par exemple un sous-domaine `mail.<son-domaine>.fr`,
+   recommandé pour isoler la réputation d'envoi). Resend donne des
+   enregistrements DNS à ajouter (SPF, DKIM) : les copier chez le
+   fournisseur du domaine, puis attendre que Resend affiche le domaine
+   comme vérifié (souvent quelques minutes, jusqu'à 72 h).
+   Sans domaine vérifié, Resend n'envoie qu'à l'adresse du compte :
+   l'envoi aux utilisateurs ne marchera pas.
+3. Dans Resend → **API Keys** → **Create API Key**, créer une clé
+   (permission « Sending access ») et la copier aussitôt (elle ne
+   s'affiche qu'une fois).
+4. Sur Railway → service Access Truck → **Variables**, ajouter :
+   `RESEND_API_KEY=<la clé copiée>` et
+   `EMAIL_FROM=Access Truck <contact@<son-domaine>>` (l'adresse doit
+   appartenir au domaine vérifié à l'étape 2). Redéployer (Railway le fait
+   tout seul quand une variable change).
+5. Tester : se déconnecter, « Mot de passe oublié », saisir l'e-mail d'un
+   compte de test, vérifier la réception du code (penser aux spams).
+
+Limites à connaître : au-delà de 100 e-mails/jour ou 3 000/mois, Resend
+rejette l'envoi (l'utilisateur ne reçoit rien, mais sa demande reste
+enregistrée et le propriétaire peut toujours lui transmettre un code
+depuis le tableau de bord). Si la clé est invalide ou absente, l'appli
+bascule toute seule sur le flux par code du propriétaire.
 
 Premier compte inscrit = propriétaire (tableau de bord, blocage de comptes,
 codes de réinitialisation « Mot de passe oublié »).
@@ -58,7 +101,9 @@ codes de réinitialisation « Mot de passe oublié »).
    redéploiement — le système de fichiers Railway est éphémère).
 5. **Variables** du service : `DATABASE_PATH=/data/app.db`,
    `OWNER_EMAIL=hedi.dziri@sfr.fr`, `NODE_ENV=production` (`PORT` est
-   injecté par Railway).
+   injecté par Railway). Pour l'envoi d'e-mail du « Mot de passe oublié »,
+   ajouter aussi `RESEND_API_KEY` et `EMAIL_FROM` (voir la section
+   dédiée ; sans elles, le propriétaire transmet le code comme avant).
 6. Une fois déployé : ouvrir `https://<nom>.up.railway.app`, s'inscrire en
    premier (compte propriétaire), tester la recherche d'adresses
    (`rue Roquepertuse 13127` → Vitrolles) et un calcul Vitrolles → Aix.
