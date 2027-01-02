@@ -163,6 +163,21 @@ export function fmtCraneT(weightKg: number): string {
   return "Grue : " + fmtT(minCraneT(weightKg)) + " min.";
 }
 
+/** Moment de charge (tonnes-mètres) : poids × portée. C'est le chiffre
+ *  qui dimensionne la grue : une grue de 20 t·m lève 2 t à 10 m. Arrondi
+ *  au-dessus à 1 t·m. */
+export function craneMomentTm(weightKg: number, reachM: number): number {
+  return Math.ceil((weightKg / 1000) * reachM);
+}
+
+/** Type de grue conseillé selon le moment de charge : jusqu'à 30 t·m une
+ *  grue auxiliaire (HIAB) montée sur le camion suffit ; au-delà, il faut
+ *  une grue mobile télescopique. */
+export function craneType(momentTm: number): string {
+  if (momentTm <= 30) return "grue auxiliaire (HIAB) montée sur le camion";
+  return "grue mobile télescopique";
+}
+
 export function fmtM3(m3: number): string {
   return fmtNum(m3, m3 < 10 ? 1 : 0) + " m³";
 }
