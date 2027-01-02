@@ -2080,7 +2080,7 @@ function ChargementScreen({ presets, onFaireItineraire }: { presets: Preset[]; o
             disabled={reach <= 0}
             onChange={(e) => setCraneMounted(e.target.checked)}
           />
-          Grue montée sur le camion
+          Camion bras de grue
         </label>
         <p className="mt-1 text-sm text-[var(--dim)]">
           {reach > 0
@@ -2230,7 +2230,7 @@ function ChargementScreen({ presets, onFaireItineraire }: { presets: Preset[]; o
           )}
           {craneKg > 0 && (
             <p className="mt-2 text-sm font-semibold text-white">
-              Grue montée sur le camion : charge utile réduite de {fmtT(craneKg / 1000)} (poids
+              Camion bras de grue : charge utile réduite de {fmtT(craneKg / 1000)} (poids
               estimé de la grue) — le nombre de camions tient compte de cette réduction.
             </p>
           )}
@@ -2365,7 +2365,7 @@ function ChargementScreen({ presets, onFaireItineraire }: { presets: Preset[]; o
           <li>Le détail par camion remplit les plus gros articles d'abord. Un article non empilable réserve toute la hauteur utile au-dessus de lui : le remplissage peut alors demander un camion de plus que le calcul poids / volume, et c'est indiqué.</li>
           <li>Mètre plancher (MPL) : la longueur de plateau occupée au sol (surface au sol totale divisée par la largeur du plateau ; 1 mètre plancher = 1 m de plateau sur toute sa largeur). Les articles empilables comptent pour leur surface divisée par le nombre de couches qui tiennent en hauteur. Le détail par camion indique le plancher occupé sur la longueur du plateau : ça dit si ça tient au sol. Le MPL total affiché entre le poids total et le volume total est la somme du plancher occupé dans tous les camions de la recommandation ; le tableau « Par type de camion » indique le même total pour chaque type de camion.</li>
           <li>Matière dangereuse (ADR) : coche la case si ton chargement est une matière dangereuse, puis choisis sa classe (3 GNR par défaut ; les 9 classes sont proposées : gaz, liquides inflammables, corrosifs, radioactifs…). Elle est transmise à l'itinéraire et à la tournée avec le camion, quel que soit son type (même un fourgon) : l'itinéraire évite les interdictions matières dangereuses et adapte les alertes de tunnels à cette classe. Décochée, aucune restriction ADR n'est appliquée.</li>
-          <li>Grue : la capacité minimum dépend du poids de l'article le plus lourd (poids unitaire arrondi au-dessus à 0,1 t, jamais moins de 0,1 t — la grue lève les articles un par un, pas tout le chargement d'un coup) ; la longueur de bras minimum dépend de la portée et de la hauteur du levage. Une grue qui lève 10 t à 3 m ne lève plus que 2 t à 15 m environ : plus le bras est long, moins elle lève. La hauteur du levage s'ajoute à la portée, et le poids des élingues et des accessoires n'est pas compté dans la capacité minimum. Si la portée est renseignée, le moment de charge (poids × portée, en tonnes-mètres) est affiché pour chaque article : c'est lui qui dimensionne la grue — une grue de 20 t·m lève 2 t à 10 m. Jusqu'à 80 t·m, un camion bras grue (grue auxiliaire HIAB montée sur le camion) suffit — sur un porteur 32 t, les grosses grues montées vont jusqu'à 80 t·m ; au-delà, il faut une grue mobile télescopique. Prévoir une grue d'au moins le moment affiché, avec de la marge. Si la grue est montée sur le camion, coche la case « Grue montée sur le camion » : son poids estimé (1,5 à 5 t selon le moment de charge) est déduit de la charge utile, et le nombre de camions est recalculé.</li>
+          <li>Grue : la capacité minimum dépend du poids de l'article le plus lourd (poids unitaire arrondi au-dessus à 0,1 t, jamais moins de 0,1 t — la grue lève les articles un par un, pas tout le chargement d'un coup) ; la longueur de bras minimum dépend de la portée et de la hauteur du levage. Une grue qui lève 10 t à 3 m ne lève plus que 2 t à 15 m environ : plus le bras est long, moins elle lève. La hauteur du levage s'ajoute à la portée, et le poids des élingues et des accessoires n'est pas compté dans la capacité minimum. Si la portée est renseignée, le moment de charge (poids × portée, en tonnes-mètres) est affiché pour chaque article : c'est lui qui dimensionne la grue — une grue de 20 t·m lève 2 t à 10 m. Jusqu'à 80 t·m, un camion bras grue (grue auxiliaire HIAB montée sur le camion) suffit — sur un porteur 32 t, les grosses grues montées vont jusqu'à 80 t·m ; au-delà, il faut une grue mobile télescopique. Prévoir une grue d'au moins le moment affiché, avec de la marge. Si la grue est montée sur le camion, coche la case « Camion bras de grue » : son poids estimé (1,5 à 5 t selon le moment de charge) est déduit de la charge utile, et le nombre de camions est recalculé.</li>
           <li>Charges utiles et plateaux : valeurs standard françaises (semi-remorque 44 t : 29 t utiles, plateau 13,6 × 2,48 × 2,7 m ; camion 32 t : 19 t utiles, plateau 7,6 × 2,48 × 2,6 m). Le poids et les dimensions exacts de ton véhicule peuvent différer : vérifie avant de charger.</li>
           <li>Estimation seulement : l'arrimage, le centrage des charges et la signalisation sur place font foi.</li>
         </ul>
