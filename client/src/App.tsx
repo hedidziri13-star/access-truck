@@ -6,6 +6,7 @@ import {
   Ban,
   Building2,
   CheckCircle2,
+  Download,
   HelpCircle,
   Home,
   LayoutDashboard,
@@ -43,11 +44,13 @@ import {
   ADR_CLASSES,
   adrClassInfo,
   adrLabel,
+  downloadGpx,
   fmtDateTime,
   fmtDist,
   fmtT,
   fmtTime,
   profileSpecs,
+  routePoints,
   routeSheetText,
   VERDICT_STYLE,
   type Place,
@@ -1456,6 +1459,25 @@ function TourneeScreen({
                         >
                           Envoyer par mail
                         </a>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!entry.result) return;
+                            downloadGpx(
+                              entry.result,
+                              entry.name + " — " + entry.from.label + " → " + entry.to.label,
+                            );
+                          }}
+                          disabled={routePoints(entry.result).length < 2}
+                          title={
+                            routePoints(entry.result).length >= 2
+                              ? "Télécharger le tracé de ce camion en fichier GPX, pour un GPS ou une appli de navigation"
+                              : "Pas de tracé à exporter pour ce camion"
+                          }
+                          className="flex items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-2.5 font-semibold disabled:opacity-50"
+                        >
+                          <Download size={17} aria-hidden /> Télécharger le GPX
+                        </button>
                       </div>
                     </div>
                   )}

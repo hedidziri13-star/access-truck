@@ -29,6 +29,7 @@ import {
   adrClassInfo,
   cleanDictation,
   co2Line,
+  downloadGpx,
   fmtDateTime,
   fmtDist,
   fmtNum,
@@ -36,6 +37,7 @@ import {
   fmtTime,
   parseCoordinates,
   profileSpecs,
+  routePoints,
   routeSheetText,
   speakOnce,
   stopVoice,
@@ -1001,6 +1003,7 @@ export function ResultView({
   }, [voicePhrase, voiceOn, result]);
 
   const sheet = routeSheetText({ title, places, profile, result });
+  const hasGeometry = routePoints(result).length >= 2;
 
   const copySheet = async () => {
     try {
@@ -1278,6 +1281,19 @@ export function ResultView({
               className="flex items-center gap-2 rounded-xl border border-[var(--border)] px-4 py-2.5 font-semibold"
             >
               <Download size={17} aria-hidden /> Télécharger
+            </button>
+            <button
+              type="button"
+              onClick={() => downloadGpx(result, title)}
+              disabled={!hasGeometry}
+              title={
+                hasGeometry
+                  ? "Télécharger le tracé de l'itinéraire en fichier GPX, pour un GPS ou une appli de navigation"
+                  : "Pas de tracé à exporter pour cet itinéraire"
+              }
+              className="flex items-center gap-2 rounded-xl border border-[var(--border)] px-4 py-2.5 font-semibold disabled:opacity-50"
+            >
+              <Download size={17} aria-hidden /> Télécharger le GPX
             </button>
             <span className="flex items-center gap-2 px-2 text-sm text-[var(--dim)]">
               <Printer size={16} aria-hidden /> Pour imprimer : menu du navigateur → Imprimer.
